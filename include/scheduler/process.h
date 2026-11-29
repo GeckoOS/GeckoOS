@@ -28,7 +28,7 @@ typedef struct Thread {
 } Thread;
 
 typedef struct Process {
-    u32      id;
+    u32      id; // pid?
     u32      priority;
     page_table_t *pml4;
     Proc_State    state;
@@ -38,6 +38,6 @@ typedef struct Process {
 
 extern u32        nr_processes;
 
-static void    switch_task(void);
-u32       create_process(void *entry_point, u64 entry_to, void *data_point, u64 data_to);
-static void    execute_process(Process *proc);
+void    switch_task(void);
+u32     create_process(void *entry_point, u64 entry_to, void *data_point, u64 data_to);
+void    execute_process(Process *proc);

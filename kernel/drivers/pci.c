@@ -352,6 +352,10 @@ static void pci_filter(struct pci_dev *dev) {
     const char *vendor;
     const char *model;
 
+    #ifdef DEBUG
+        dprintf("pci device: %02x:%02x.%d, subclass: %x, progif: %x\n", bus, slot, fn, subclass, progif);
+    #endif
+
     switch (dev->class & 0xFF) {
         case PCI_CLASS_NETWORK:
             #ifdef DEBUG

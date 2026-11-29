@@ -16,7 +16,7 @@ void kalloc_init(u64 start, u64 size) {
     head->next = NULL;
 
     #ifdef DEBUG
-        dprintf("OK : kalloc initialized with; {address: %p, size: %llub}\n", head, head->size);
+        dprintf("kalloc initialized with; {address: %p, size: %llub}\n", head, head->size);
     #endif
 }
 
@@ -49,7 +49,7 @@ void* kmalloc(u64 size) {
     header_t* block = get_free_block(size);
     if (!block) {
 #ifdef DEBUG
-        dprintf("ERR: there is no available header\n");
+        dprintf("there is no available header\n");
 #endif
         return NULL;
     }
@@ -57,9 +57,6 @@ void* kmalloc(u64 size) {
     split_block(block, size);
     block->free = 0;
  
-#ifdef DEBUG
-    dprintf("OK : block %p, size %llu\n", (void*)block, (unsigned long long)block->size);
-#endif
     return block + 1;
 }
 
@@ -68,10 +65,6 @@ void kfree(void *p) {
 
     header_t* header = p - sizeof(header_t);
     header->free = 1;
-
-    #ifdef DEBUG
-        dprintf("LOG: header freed (addr: %p, size: %llu)\n", header, header->size);
-    #endif
 }
 
 #ifdef DEBUG

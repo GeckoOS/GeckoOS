@@ -8,6 +8,9 @@
 #include "drivers/interfaces/uhci.h"
 #include "drivers/pci.h"
 #include "drivers/pit.h"
+#include "drivers/usb/hcd.h"
+#include "drivers/usb/host/uhci-hub.h"
+#include "drivers/usb/usb-hub.h"
 #include "mem/mmu.h"
 #include "sys/std.h"
 #include <gk/io.h>
@@ -16,22 +19,22 @@
 #include "terminal/terminal.h"
 #include <mem/physical_mem.h>
 
-static u8 uhci_readb(const struct uhci_hcd *hcd, u16 offset) {
+u8 uhci_readb(const struct uhci_hcd *hcd, u16 offset) {
     return inb(hcd->io_port + offset);
 }
-static u16 uhci_readw(const struct uhci_hcd *hcd, u16 offset) {
+u16 uhci_readw(const struct uhci_hcd *hcd, u16 offset) {
     return inw(hcd->io_port + offset);
 }
-static u32 uhci_readl(const struct uhci_hcd *hcd, u16 offset) {
+u32 uhci_readl(const struct uhci_hcd *hcd, u16 offset) {
     return inl(hcd->io_port + offset);
 }
-static void uhci_writeb(const struct uhci_hcd *hcd, u16 offset, u8 data) {
+void uhci_writeb(const struct uhci_hcd *hcd, u16 offset, u8 data) {
     outb(hcd->io_port + offset, data);
 }
-static void uhci_writew(const struct uhci_hcd *hcd, u16 offset, u16 data) {
+void uhci_writew(const struct uhci_hcd *hcd, u16 offset, u16 data) {
     outw(hcd->io_port + offset, data);
 }
-static void uhci_writel(const struct uhci_hcd *hcd, u16 offset, u32 data) {
+void uhci_writel(const struct uhci_hcd *hcd, u16 offset, u32 data) {
     outl(hcd->io_port + offset, data);
 }
 
@@ -115,29 +118,50 @@ static int count_rh_ports(struct uhci_hcd* hcd) {
     return ports;
 }
 
-int uhci_start(struct uhci_hcd* hcd) {
-    uhci_generic_reset_hc(hcd);
-    configure_hc(hcd);
-    hcd->is_initialized = 1;
-    start_rh(hcd);
+int uhci_start(struct hcd* hcd) {
+    struct uhci_hcd* uhci = (struct uhci_hcd*)hcd;
 
-    hcd->rh_numports = count_rh_ports(hcd);
+    uhci_generic_reset_hc(uhci);
+    configure_hc(uhci);
+    uhci->is_initialized = 1;
+    start_rh(uhci);
+
+    uhci->rh_numports = count_rh_ports(uhci);
+    #ifdef DEBUG
+        dprintf("uhci with %d detected ports\n", uhci->rh_numports);
+    #endif
+
+    uhci_hub_control(uhci, SetPortFeature, USB_PORT_FEAT_RESET, 1, 0, 0);
 
     return 0;
 }
 
-struct uhci_hcd* uhci_create(struct pci_dev* dev) {
-    struct uhci_hcd* hcd = memset(kmalloc(sizeof(struct uhci_hcd)), 0, sizeof(struct uhci_hcd)); // TODO: Add out of memory
+struct hcd* uhci_create(struct pci_dev* dev) {
+    struct uhci_hcd* uhci = memset(kmalloc(sizeof(struct uhci_hcd)), 0, sizeof(struct uhci_hcd)); // TODO: Add out of memory
 
-    hcd->dev = dev;
-    hcd->io_port = dev->get_base_memory(dev, 4) & ~0xF;
+    uhci->dev = dev;
+    uhci->io_port = dev->get_base_memory(dev, 4) & ~0xF;
 
     // Someday we will have proper DMA functions...
-    // hcd->frame_list_dma = kmalloc_align(1024, 4096);
-    // hcd->td_pool = kmalloc_align(sizeof(struct uhci_td) * 32, 16);
-    // hcd->qh_pool = kmalloc_align(sizeof(struct uhci_qh) * 8, 16);
+    uhci->frame_list_dma = (void*)ALIGN((u64)kmalloc(ALIGN(1024 * sizeof(u32), 4096)), 4096);
+    uhci->td_pool = (void*)ALIGN((u64)kmalloc(ALIGN(16 * sizeof(struct uhci_td), 16)), 16);
+    uhci->qh_pool = (void*)ALIGN((u64)kmalloc(ALIGN(16 * sizeof(struct uhci_qh), 16)), 16);
 
-    if (!hcd->frame_list_dma || !hcd->td_pool || !hcd->qh_pool) printf("failed to create dma pools\n");
+    if (!uhci->frame_list_dma || !uhci->td_pool || !uhci->qh_pool) {
+        printf("failed to create dma pools\n");
 
-    return hcd;
+        #ifdef DEBUG
+            dprintf("uhci->frame_list_dma: %p\n", uhci->frame_list_dma);
+            dprintf("uhci->td_pool: %p\n", uhci->td_pool);
+            dprintf("uhci->qh_pool: %p\n", uhci->qh_pool);
+        #endif
+
+        return NULL;
+    }
+
+    #ifdef DEBUG
+        dprintf("uhci device created (i/o port: 0x%x)\n", uhci->io_port);
+    #endif
+
+    return (struct hcd*)uhci;
 }

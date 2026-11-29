@@ -19,7 +19,9 @@
 #include <mem/physical_mem.h>
 #include <net/arp.h>
 #include <net/net.h>
+#include "scheduler/process.h"
 #include "sys/types.h"
+#include "terminal/printf.h"
 #include <terminal/terminal.h>
 #include <fs/fs.h>
 #include <drivers/hid/keyboard.h>
@@ -124,6 +126,15 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     kmain();
 }
 
+void anotherthing() {
+    const char text[] = "this is another thing?";
+    for (;;) {
+        // dprint_regs();
+    }
+}
+
+extern u64 _data_start;
+
 void kmain() {
     int i;
     for (i = 0; i < 32; i++) { // Note: Hardcode size
@@ -149,8 +160,13 @@ void kmain() {
     vfs_mkdir_path("/dev");
     vfs_mount("/dev", get_vfs_(1));
 
-    vfs_mkdir_path("/ye");
-    vfs_create_path("/ye/file");
+    #ifdef DEBUG
+        dprintf("booted up\n");
+    #endif
+
+    // create_process(anotherthing, (u64)anotherthing, &_data_start, (u64)&_data_start);
+
+    // printf("MAIN\n");
 
     while (1) {
         printc("gecko> ", PROMPT_COLOR);

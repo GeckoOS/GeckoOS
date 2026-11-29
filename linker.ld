@@ -30,7 +30,9 @@ SECTIONS
     } :text
 
     .data : {
+        _data_start = .;
         *(.data*)
+        _data_end = .;
     } :data
 
     .bootstrap_data (NOLOAD) : {

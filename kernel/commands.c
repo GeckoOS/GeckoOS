@@ -6,7 +6,7 @@
 #include "drivers/pit.h"
 #include "drivers/usb.h"
 #include "fs/vfs.h"
-#include "process/process.h"
+#include "scheduler/process.h"
 #include "sys/errno.h"
 #include <commands.h>
 #include <colors.h>
@@ -246,7 +246,7 @@ static void cmd_chars(u8 color) {
 
 static void cmd_sleep5(u8 color) {
     printf("\nSleeping for 5 seconds...\n");
-    pit_timer_wait_s(5);
+    pit_timer_wait_ms(PITHZ * 5);
     printf("Done!\n");
 }
 

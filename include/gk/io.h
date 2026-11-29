@@ -16,3 +16,7 @@ u16 inw(u16 port);
 u32 inl(u16 port);
 
 void insl(u16 port, void *buffer, u32 count);
+
+#ifdef DEBUG
+    void dprint_regs();
+#endif

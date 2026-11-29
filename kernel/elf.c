@@ -1,5 +1,5 @@
 #include "mem/mmu.h"
-#include "process/process.h"
+#include "scheduler/process.h"
 #include "elf.h"
 #include "sys/types.h"
 #include <terminal/printf.h>

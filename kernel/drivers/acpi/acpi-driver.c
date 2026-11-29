@@ -354,7 +354,7 @@ int acpi_enable(struct acpi* acpi) {
     // Activate ACPI
     outb(acpi->fadt->smiCommandPort, acpi->fadt->acpiEnable);
 
-    pit_timer_wait_s(3);
+    pit_timer_wait_ms(PITHZ * 3);
     while (!(inw(acpi->fadt->pm1aControlBlk) & 1)) halt();
 
     // irq_install_handler(acpi->fadt->sciInterrupt, acpi_irq_handler, 0);

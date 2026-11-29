@@ -4,9 +4,7 @@
 #include "sys/types.h"
 #include <terminal/printf.h>
 
-volatile u64 pit_timer = 0;
-
-void pit_timer_wait_s(u64 ticks);
+volatile u64 pit_timer;
 
 static void timer_irq(registers_t* _) {
     pit_timer++;
@@ -17,24 +15,31 @@ void start_pit_timer(u32 frequency) {
 
     u32 divisor = 1193180 / frequency;
 
-    outb(0x43, 0x36);
+    outb(0x43, 0x34);
 
     u8 l = (u8)(divisor & 0xFF);
-    u8 h = (u8)((divisor >> 8) & 0xFF );
+    u8 h = (u8)((divisor >> 8) & 0xFF);
 
     outb(0x40, l);
     outb(0x40, h);
-} 
-
-void pit_timer_wait_s(u64 s) {
-    unsigned long eticks;
-
-    eticks = pit_timer + (s * PITHZ);
-    while(pit_timer < eticks) halt();
 }
-void pit_timer_wait_ms(u32 ms) {
-    unsigned long eticks;
 
-    eticks = pit_timer + ms;
-    while(pit_timer < eticks) halt();
+unsigned read_pit_count(void) {
+	unsigned count = 0;
+	
+	cli();
+	
+	outb(0x43, 0b0000000);
+	
+	count = inb(0x40);
+	count |= inb(0x40) << 8;
+	
+	return count;
+}
+
+void pit_timer_wait_ms(u32 ms) { /* PITHZ is 1s */
+    u64 eticks = pit_timer + ms;
+
+    while(pit_timer < eticks)
+        halt();
 }

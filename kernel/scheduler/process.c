@@ -1,10 +1,11 @@
-#include <process/process.h>
+#include <scheduler/process.h>
 #include <fs/fs.h>
 #include <mem/mmu.h>
 #include <sys/std.h>
 #include <mem/physical_mem.h>
 #include <mem/paging.h>
 #include <gk/io.h>
+#include "drivers/apic/lapic.h"
 #include "sys/types.h"
 #include <arch/x86_64/isr.h>
 #include <drivers/vga.h>
@@ -59,12 +60,17 @@ static page_table_t *new_address_space(void)
     return pml4;
 }
 
+extern struct multiboot2_mmap_entry max_mem_used;
 u32 create_process(void *entry_point, u64 entry_to, void *data_point, u64 data_to)
 {
     page_table_t *pml4 = new_address_space();
 
     // Map the memory
     for (u64 phys = 0; phys < 0x1000000; phys += PAGE_SIZE) {
+        if (!vmm_map(pml4, phys, phys, PTE_PRESENT | PTE_WRITABLE))
+            return false;
+    }
+    for (u64 phys = max_mem_used.base_addr; phys < max_mem_used.length; phys += PAGE_SIZE) {
         if (!vmm_map(pml4, phys, phys, PTE_PRESENT | PTE_WRITABLE))
             return false;
     }
@@ -81,15 +87,19 @@ u32 create_process(void *entry_point, u64 entry_to, void *data_point, u64 data_t
         }
     }
 
+    // LAPIC
+    u64 lapic = (u64)get_lapic_base();
+    vmm_map(pml4, lapic, lapic, PTE_WRITABLE | PTE_CACHE_DISABLE);
+
     // The process
     for (u64 phys = 0; phys < 0x1000; phys += PAGE_SIZE) {
         if (!vmm_map(pml4, (u64)entry_point + phys, entry_to + phys, PTE_PRESENT | PTE_WRITABLE))
             return false;
     }
-    for (u64 phys = 0; phys < 0x1000; phys += PAGE_SIZE) {
+    /* for (u64 phys = 0; phys < 0x1000; phys += PAGE_SIZE) {
         if (!vmm_map(pml4, (u64)data_point + phys, data_to + phys, PTE_PRESENT | PTE_WRITABLE))
             return false;
-    }
+    } */
 
     Process *proc      = kmalloc(sizeof(Process));
     proc->id           = ++nextid;
@@ -125,7 +135,7 @@ u32 create_process(void *entry_point, u64 entry_to, void *data_point, u64 data_t
     return proc->id;
 }
 
-static void execute_process(Process *proc)
+void execute_process(Process *proc)
 {
     if (!proc->id || !proc->pml4) return;
 
@@ -147,7 +157,7 @@ static void execute_process(Process *proc)
     );
 }
 
-static void switch_task(void)
+void switch_task(void)
 {
     Process *v = dequeue(process_queue);
     if (v) execute_process(v);
