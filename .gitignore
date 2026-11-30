@@ -2,4 +2,12 @@
 *.img
 *.bin
 *.elf
+*.d
+*.iso
+*.log
 .vscode
+grub-modules/i386-pc
+build/
+Elf
+compile_flags.txt
+ovmf

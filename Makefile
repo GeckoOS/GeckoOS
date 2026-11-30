@@ -1,93 +1,75 @@
-# By Ember2819
-# C compiler
-CC = clang
-# Assembler (for boot.s)
-AS = nasm
-# Linker
-LD = ld
-# Truncate (to make the kernel.bin divisible by 512)
-TRUNCATE = truncate
-TRUNC_AMNT = 131072
-# Objcopy (to translate elf to bin)
+# Makefile to make and run with QEMU. //ember2819
+
+CC      = clang
+CPP     = clang++
+AS      = nasm
+LD      = ld
 OBJCOPY = objcopy
-OBJCOPY_ARGS = -O binary
-CC_FLAGS = -m32 -ffreestanding -nostdlib -fno-builtin -fno-stack-protector -g -c
-AS_FLAGS = -f bin
-LD_FLAGS = -m elf_i386
-KERNEL_OBJECTS = kernel/kernel.o kernel/mem.o
-DRIVER_OBJECTS = kernel/drivers/vga.o kernel/drivers/keyboard.o kernel/drivers/tables/idt/idt_c.o kernel/drivers/tables/idt/idt_s.o \
-	kernel/drivers/tables/isr/isr_c.o kernel/drivers/tables/isr/isr_s.o kernel/drivers/tables/irq/irq_c.o kernel/drivers/tables/irq/irq_s.o kernel/drivers/tables/timer/timer.o
-MISC_OBJECTS = kernel/colors.o kernel/terminal/terminal.o kernel/commands.o kernel/layouts/kb_layouts.o \
-               kernel/gk/gk_lexer.o kernel/gk/gk_parser.o kernel/gk/gk_interp.o \
-               kernel/editor/editor.o kernel/drivers/tables/gdt/gdt_c.o kernel/drivers/tables/gdt/gdt_s.o \
-               kernel/drivers/tables/tss/tss.o kernel/paging/paging.o \
-               kernel/users/users.o #ember2819 user/permission system
-# Ember2819
-FS_OBJECTS = kernel/drivers/drives.o kernel/drivers/ata.o \
-	kernel/fs/fs.o kernel/fs/fat16.o
 
-# Builds the final disk image
-all: os.img
-	
-# If no clang detected, use gcc
-%.o: %.c
+include_folder = include
+CC_FLAGS = -target x86_64-elf -march=x86-64 -m64 -MMD -MP \
+           -ffreestanding -nostdlib -fno-builtin -fno-stack-protector \
+           -mno-red-zone -mcmodel=kernel \
+           -mno-sse -mno-sse2 -mno-avx \
+           -g -c $(addprefix -I,$(include_folder)) -DCAUTIOUS -DDEBUG -DSERIAL_ENABLED -Werror
+LD_FLAGS = -m elf_x86_64
+
+SOURCES := $(shell find ./kernel -name "*.c" -o -name "*.cpp" -o -name "*.s")
+OBJECTS := $(patsubst ./kernel/%.c,./build/%.o,   $(SOURCES))
+OBJECTS := $(patsubst ./kernel/%.cpp,./build/%_cpp.o, $(OBJECTS))
+OBJECTS := $(patsubst ./kernel/%.s,./build/%_s.o, $(OBJECTS))
+DEPS    := $(OBJECTS:.o=.d)
+
+all: grub-iso
+
+build/%.o: kernel/%.c
+	@mkdir -p $(dir $@)
 	$(CC) $(CC_FLAGS) $< -o $@
-# Assemble the bootloader
-bootloader/boot.bin: bootloader/boot.s bootloader/bootc.bin
-	$(AS) $< -o $@
-	cat bootloader/bootc.bin >> $@
-	$(TRUNCATE) -s 8192 bootloader/boot.bin
-bootloader/bootc.o: bootloader/boot.c
-	$(CC) $(CC_FLAGS) $< -o $@
+build/%_cpp.o: kernel/%.cpp
+	@mkdir -p $(dir $@)
+	$(CPP) $(CC_FLAGS) $< -o $@
+build/%_s.o: kernel/%.s
+	@mkdir -p $(dir $@)
+	$(AS) -felf64 $< -o $@
 
-bootloader/bootc.elf: bootloader/bootc.o
-	$(LD) $(LD_FLAGS) -T linker.ld $< -o $@ 
-bootloader/bootc.bin: bootloader/bootc.elf
-	$(OBJCOPY) $(OBJCOPY_ARGS) $< $@
+kernel.elf: $(OBJECTS)
+	$(LD) $(LD_FLAGS) -T linker.ld $^ -o kernel.elf
 
-# IDT IRQ IRQ
-kernel/drivers/tables/idt/idt_c.o: kernel/drivers/tables/idt/idt.c
-	$(CC) $(CC_FLAGS) $< -o $@
-kernel/drivers/tables/isr/isr_c.o: kernel/drivers/tables/isr/isr.c
-	$(CC) $(CC_FLAGS) $< -o $@
-kernel/drivers/tables/irq/irq_c.o: kernel/drivers/tables/irq/irq.c
-	$(CC) $(CC_FLAGS) $< -o $@
-kernel/drivers/tables/gdt/gdt_c.o: kernel/drivers/tables/gdt/gdt.c
-	$(CC) $(CC_FLAGS) $< -o $@
-kernel/drivers/tables/idt/idt_s.o: kernel/drivers/tables/idt/idt.s
-	$(AS) -felf32 $< -o $@
-kernel/drivers/tables/irq/irq_s.o: kernel/drivers/tables/irq/irq.s
-	$(AS) -felf32 $< -o $@
-kernel/drivers/tables/isr/isr_s.o: kernel/drivers/tables/isr/isr.s
-	$(AS) -felf32 $< -o $@
-kernel/drivers/tables/gdt/gdt_s.o: kernel/drivers/tables/gdt/gdt.s
-	$(AS) -felf32 $< -o $@
+-include $(DEPS)
 
-# Link all kernel objects 
-kernel.elf: $(KERNEL_OBJECTS) $(DRIVER_OBJECTS) $(MISC_OBJECTS) $(FS_OBJECTS)
-	$(LD) $(LD_FLAGS) -T linker.ld $(KERNEL_OBJECTS) $(DRIVER_OBJECTS) $(MISC_OBJECTS) $(FS_OBJECTS) -o kernel.elf
-kernel.bin: kernel.elf
-	$(OBJCOPY) $(OBJCOPY_ARGS) kernel.elf kernel.bin
-	$(TRUNCATE) -s $(TRUNC_AMNT) kernel.bin
-os.img: bootloader/boot.bin kernel.bin
-	cat bootloader/boot.bin kernel.bin > os.img
-# Launch the image in QEMU
-run: os.img
-	qemu-system-i386 -s -drive format=raw,file=os.img -usb
+ISODIR = isodir
 
+grub-iso: kernel.elf
+	@mkdir -p $(ISODIR)/boot/grub
+	cp kernel.elf         $(ISODIR)/boot/kernel.elf
+	cp boot/grub/grub.cfg $(ISODIR)/boot/grub/grub.cfg
+	grub-mkrescue -o gecko.iso $(ISODIR) --locale-directory=/usr/share/locale
+	@echo "gecko.iso built. Boot with:  make run-grub"
 
-fat16.img:
-	dd if=/dev/zero of=fat16.img bs=1M count=16
-	mkfs.fat -F 16 -n "GECKOOS" fat16.img
-	@echo "fat16.img created. Copy files onto it with:"
-	@echo "  mcopy -i fat16.img yourfile.txt ::yourfile.txt"
+fat32.img:
+	dd if=/dev/zero of=fat32.img bs=1M count=32
+	mkfs.fat -F 32 -n "GECKOOS" fat32.img
+	@echo "fat32.img created."
 
-run-fat16: os.img fat16.img
-	qemu-system-i386 -s \
-	  -drive format=raw,file=os.img \
-	  -drive format=raw,file=fat16.img \
-	  -usb
+run-fat32: gecko.iso fat32.img
+	qemu-system-x86_64 \
+	  -cdrom gecko.iso \
+	  -drive format=raw,file=fat32.img \
+	  -boot order=d \
+	  -netdev user,id=net0 \
+	  -device e1000,netdev=net0 \
+	  -monitor stdio
+
+VBOXCreateMachine:
+	VBoxManage createvm --name "GECKOOS" --ostype "Other_64" --register
+	VBoxManage storagectl "GECKOOS" --name "IDE Controller" --add ide
+run-virtualbox: # You have to create the machine first, then you can run geckos in virtualbox
+	VBoxManage storageattach "GECKOOS" --storagectl "IDE Controller" --port 0 --device 0 --type dvddrive --medium gecko.iso
+	VBoxManage startvm "GECKOOS"
+
 clean:
-	rm -f $(KERNEL_OBJECTS) $(DRIVER_OBJECTS) $(MISC_OBJECTS) $(FS_OBJECTS) kernel.elf kernel.bin bootloader/bootc.elf bootloader/bootc.bin bootloader/boot.bin
-	rm -f fat16.img
-.PHONY: all run run-fat16 clean
+	rm -f $(OBJECTS) $(DEPS)
+	rm -f kernel.elf gecko.iso
+	rm -rf $(ISODIR)
+
+.PHONY: all grub-iso run-grub fat32.img run-fat32 clean

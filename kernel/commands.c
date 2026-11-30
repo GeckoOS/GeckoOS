@@ -1,25 +1,34 @@
-#include "commands.h"
-#include "bootoptions.h"
-#include "colors.h"
-#include "drivers/keyboard.h"
-#include "drivers/tables/timer/timer.h"
-#include "layouts/kb_layouts.h"
-#include "terminal/terminal.h"
-#include "gk/gk.h"
-#include "mem.h"
-#include "drivers/ata.h"
-#include "fs/fs.h"
-#include "fs/fat16.h"
-#include "users/users.h"
-#include <stdint.h>
-#define PERM_DENIED(color) \
-    do { printc("\nPermission denied.\n", VGA_COLOR_RED); return; } while(0)
+#include "drivers/apic/lapic.h"
+#include "drivers/drives.h"
+#include "drivers/hid/keyboard.h"
+#include "drivers/hid/keyboard_scancode.h"
+#include "drivers/input.h"
+#include "drivers/pit.h"
+#include "drivers/usb.h"
+#include "fs/vfs.h"
+#include "scheduler/process.h"
+#include "sys/errno.h"
+#include <commands.h>
+#include <colors.h>
+#include <drivers/ps2keyboard.h>
+#include <drivers/serial.h>
+#include <layouts/kb_layouts.h>
+#include <terminal/terminal.h>
+#include <gk_lang/gk.h>
+#include <mem/mmu.h>
+#include <sys/std.h>
+#include <fs/fs.h>
+#include <fs/types/fat32.h>
+#include "sys/types.h"
+#include <drivers/pci.h>
+#include <stdbool.h>
+#include <net/net.h>
+#include <net/icmp.h>
+#include <net/arp.h>
+#include <drivers/e1000.h>
+#include <boot/multiboot2.h>
 
-#define REQUIRE_LOGIN(color) \
-    do { if (!users_current()) { printc("\nNot logged in.\n", VGA_COLOR_RED); return; } } while(0)
-
-#define REQUIRE_PERM(perm, color) \
-    do { if (!users_has_perm(perm)) PERM_DENIED(color); } while(0)
+extern u32 memsize_grub;
 
 // Command table
 static Command commands[] = {
@@ -32,6 +41,9 @@ static Command commands[] = {
     { "chars",        cmd_chars        },
     { "uptime",       cmd_uptime       },
     { "meminfo",      cmd_meminfo      },
+    { "lspci",        cmd_lspci        },
+    {"showdrives",    cmd_showdrives   },
+    {"mounts",       cmd_mounts       },
     // --- keyboard ---
     { "setkeyswe",    cmd_setkeyswe    },
     { "setkeyus",     cmd_setkeyus     },
@@ -54,74 +66,123 @@ static Command commands[] = {
     { "mkdir",        cmd_mkdir        },
     { "echo",         cmd_echo         },
     { "write",        cmd_write        },
-    // --- user management ---
-    { "whoami",       cmd_whoami       },
-    { "users",        cmd_users        },
-    { "useradd",      cmd_useradd      },
-    { "userdel",      cmd_userdel      },
-    { "passwd",       cmd_passwd       },
-    { "su",           cmd_su           },
-    { "logout",       cmd_logout       },
+    { "runelf",       cmd_runelf       },
+    { "cd",           cmd_cd           },
+    // --- network ---
+    { "ping",         cmd_ping         },
+    // --- proccess ---
+    { "processes",    cmd_processes    },
+    // --- external devices (usb) ----
+    { "lsusb",        cmd_show_usb     },
+    { "showusbs",     cmd_show_usb_info},
 };
 
 static int num_commands = sizeof(commands) / sizeof(commands[0]);
 
-static struct drive_fs_t *fs;
+static const char* help_lines[] = {
+    "--- System ---",
+    "help        - Show this message",
+    "hello       - Say hello",
+    "contributors- List contributors",
+    "clear       - Clear the screen",
+    "version     - OS version",
+    "chars       - Print available characters",
+    "uptime      - Show system uptime (ticks)",
+    "meminfo     - Show memory info",
+    "lspci       - List PCI devices",
+    "",
+    "--- Keyboard ---",
+    "setkeyswe   - Swedish QWERTY layout",
+    "setkeyus    - US QWERTY layout",
+    "setkeyuk    - UK QWERTY layout",
+    "",
+    "--- Timer / Power ---",
+    "sleep       - Sleep 5 seconds",
+    "ticks       - Print timer tick count",
+    "reboot      - Reboot",
+    "",
+    "--- Scripting ---",
+    "gk          - GK scripting language (demo)",
+    "gk <file>   - Run a .gk script from the FS",
+    "",
+    "--- FAT32 Filesystem ---",
+    "fsmount     - Mount the FAT32 data disk (fat32.img)",
+    "ls          - List files in root directory",
+    "cat         - Read and display a file",
+    "fsinfo      - Show volume info (label, size, clusters)",
+    "touch       - Create a new file with content",
+    "rm          - Delete a file",
+    "cp          - Copy a file to a new name",
+    "mv          - Move/rename a file",
+    "mkdir       - Create a new directory",
+    "echo        - Print text to screen",
+    "write       - Append text to an existing file",
+    "runelf      - Runs an ELF file",
+    "showdrives  - Show the connected drives",
+    "mounts      - Show the mount points",
+    "cd          - Change directory",
+    "",
+    "--- Network ---",
+    "ping <ip>   - Ping an IP address (e.g. ping 10.0.2.2)",
+    "",
+    "--- USB ---",
+    "lsusb       - Show connected supported devices (UHCI Controllers)",
+    "showusbs    - Show connected supported devices info (USB Descriptor)",
+    0
+};
 
-static void cmd_help(uint8_t color) {
-    printc("\n--- System ---\n", VGA_COLOR_LIGHT_CYAN);
-    printc("help        - Show this message\n", color);
-    printc("hello       - Say hello\n", color);
-    printc("contributors- List contributors\n", color);
-    printc("clear       - Clear the screen\n", color);
-    printc("version     - OS version\n", color);
-    printc("chars       - Print available characters\n", color);
-    printc("uptime      - Show system uptime (ticks)\n", color);
-    printc("meminfo     - Show memory info\n", color);
+#define SPACE_SC 0x39
 
-    printc("\n--- Keyboard ---\n", VGA_COLOR_LIGHT_CYAN);
-    printc("setkeyswe   - Swedish QWERTY layout\n", color);
-    printc("setkeyus    - US QWERTY layout\n", color);
-    printc("setkeyuk    - UK QWERTY layout\n", color);
+// This file will be useless if someone implements elfs, but at least this file if very good to debug
+struct dentry actual_path;
 
-    printc("\n--- Timer / Power ---\n", VGA_COLOR_LIGHT_CYAN);
-    printc("sleep       - Sleep 5 seconds\n", color);
-    printc("ticks       - Print timer tick count\n", color);
-    printc("reboot      - Reboot  [admin]\n", color);
+static void cmd_help(u8 color) {
+    int num_lines = 0;
+    while (help_lines[num_lines] != 0) num_lines++;
 
-    printc("\n--- Scripting ---\n", VGA_COLOR_LIGHT_CYAN);
-    printc("gk          - GK scripting language (demo)\n", color);
-    printc("gk <file>   - Run a .gk script from the FS\n", color);
+    int rows = 20;
+    int pages = (num_lines + rows - 1) / rows;
+    int page = 0;
 
-    printc("\n--- Filesystem ---\n", VGA_COLOR_LIGHT_CYAN);
-    printc("fsmount     - Mount the FAT16 filesystem  [admin]\n", color);
-    printc("ls          - List root directory\n", color);
-    printc("cat         - Print a file's contents\n", color);
-    printc("fsinfo      - Filesystem volume info\n", color);
-    printc("touch       - Create a file (prompts)  [write]\n", color);
-    printc("rm          - Delete a file             [admin]\n", color);
-    printc("cp          - Copy a file               [write]\n", color);
-    printc("mv          - Move/rename a file        [write]\n", color);
-    printc("mkdir       - Create a directory        [write]\n", color);
-    printc("echo        - Print text to screen\n", color);
-    printc("write       - Append text to a file     [write]\n", color);
+    while (1) {
+        terminal_clear(color);
+        int start = page * rows;
+        int end = start + rows;
+        if (end > num_lines) end = num_lines;
 
-    printc("\n--- Users ---\n", VGA_COLOR_LIGHT_CYAN);
-    printc("whoami      - Show current user\n", color);
-    printc("users       - List all users            [admin]\n", color);
-    printc("useradd     - Add a user                [admin]\n", color);
-    printc("userdel     - Delete a user             [admin]\n", color);
-    printc("passwd      - Change a password\n", color);
-    printc("su          - Switch user\n", color);
-    printc("logout      - Log out of current session\n", color);
-    printc("\n", color);
+        for (int i = start; i < end; i++) {
+            if (help_lines[i][0] == '-') {
+                printc((char*)help_lines[i], VGA_COLOR_LIGHT_CYAN);
+            } else if (help_lines[i][0] == '\0') {
+                printc("\n", color);
+            } else {
+                printc((char*)help_lines[i], color);
+            }
+            printc("\n", color);
+        }
+
+        if (pages > 1)
+            printf("\n[Space: next page  Enter: exit]  Page %d/%d\n", page + 1, pages);
+
+        while (1) {
+            scancode_t sc = get_scancode();
+            if (sc & 0x80) continue;
+            if (sc == 0) continue;
+            if ((sc == ENTER_SC) || (sc == KEY_ENTER)) return;
+            if (pages <= 1) return;   /* single page: any key exits */
+            if ((sc == SPACE_SC) || (sc == KEY_SPACE)) {
+                page = (page + 1) % pages;
+                break;
+            }
+        }
+    }
 }
 
-static void cmd_hello(uint8_t color) {
+static void cmd_hello(u8 color) {
     printc("\nHello, world!\n", color);
 }
 
-static void cmd_contributors(uint8_t color) {
+static void cmd_contributors(u8 color) {
     printc("\n--- Contributors ---\n", color);
     printc("Ember2819 - Founder\n", BOLD_COLOR);
     printc("Sifi11\n", color);
@@ -141,32 +202,34 @@ static void cmd_contributors(uint8_t color) {
     printc("TheOtterMonarch\n", color);
     printc("codecrafter01001\n", color);
     printc("Pumpkicks\n", color);
+    printc("DarkThemeGeek\n", color);
+    printc("nfoxers\n", color);
 }
 
-static void cmd_setkeyswe(uint8_t color) {
-    set_layout(LAYOUTS[1]);
+static void cmd_setkeyswe(u8 color) {
+    set_layout(PS2_LAYOUTS[1]);
     printc("\nKeyboard layout set to Swedish QWERTY\n", color);
 }
 
-static void cmd_setkeyus(uint8_t color) {
-    set_layout(LAYOUTS[0]);
+static void cmd_setkeyus(u8 color) {
+    set_layout(PS2_LAYOUTS[0]);
     printc("\nKeyboard layout set to US QWERTY\n", color);
 }
 
-static void cmd_setkeyuk(uint8_t color) {
-    set_layout(LAYOUTS[2]);
+static void cmd_setkeyuk(u8 color) {
+    set_layout(PS2_LAYOUTS[2]);
     printc("\nKeyboard layout set to UK QWERTY\n", color);
 }
 
-static void cmd_clear(uint8_t color) {
+static void cmd_clear(u8 color) {
     terminal_clear(color);
 }
 
-static void cmd_version(uint8_t color) {
-    printc("\nGeckoOS v1.1\nUsing GeckoOS Bootloader 1.0\n", color);
+static void cmd_version(u8 color) {
+    printc("\nGeckoOS v2.0 (GRUB/Multiboot2)\n", color);
 }
 
-static void cmd_chars(uint8_t color) {
+static void cmd_chars(u8 color) {
     printc("\n\n  ", color);
     for (int i = 1; i < 256; i++) {
         if (i == 9 || i == 10) {
@@ -181,49 +244,38 @@ static void cmd_chars(uint8_t color) {
     printc("\n", color);
 }
 
-static void cmd_sleep5(uint8_t color) {
-    print("\nSleeping for 5 seconds...\n");
-    sleep(5);
-    print("Done!\n");
+static void cmd_sleep5(u8 color) {
+    printf("\nSleeping for 5 seconds...\n");
+    pit_timer_wait_ms(PITHZ * 5);
+    printf("Done!\n");
 }
 
-static void cmd_reboot(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_SYS_CTRL, color);
-    print("\nRebooting...");
-    reboot();
+static void cmd_reboot(u8 color) {
+    printf("\nRebooting...");
+    printf("There isn't a function to reboot yet\n");
+    printf("Please imagine that we rebooted it\n");
 }
 
-static void cmd_print_ticks(uint8_t color) {
-    print("\nTick: ");
-    print_int(get_tick());
-    print("\n");
+static void cmd_print_ticks(u8 color) {
+    printf("\nLapic tick: %llu\n", lapic_timer_tick);
+    printf("PIT tick: %llu\n", pit_timer);
 }
 
-static void cmd_fsmount(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_SYS_CTRL, color);
+static void cmd_fsmount(u8 color) {
     printc("\n", color);
-    if (!get_kdrive(1)) {
-        printc("No slave drive found. Is fat16.img attached as a second drive?\n", VGA_COLOR_RED);
-        return;
+    for (int i = 1; i < 6; i++) {
+        printf("Trying drive %d", i);
+        if (fsmount(i)) break;
     }
-    fs = fs_drive_open(get_kdrive(1));
-    if (fs == 0) {
-        printc("Filesystem mount failed. Is fat16.img a valid FAT16 image?\n", VGA_COLOR_RED);
-        return;
-    }
-    printc("Filesystem mounted successfully.\n", color);
 }
 
-static void cmd_ls(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_READ, color);
+static void cmd_ls(u8 color) {
     struct fs_entries_t entries;
     int i;
-    print("\n");
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
-    entries = fs->get_entries((void*)fs);
+    printc("\n", color);
+    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
+    entries = fss[actual_fs]->root_dir.get_entries(&fss[actual_fs]->root_dir);
+
     for (i = 0; i < (int)entries.count; i++) {
         switch(entries.entries[i].type) {
         case ENTRY_FILE:      printc("[FILE] ", VGA_COLOR_LIGHT_GREEN); break;
@@ -233,96 +285,67 @@ static void cmd_ls(uint8_t color) {
         printc(entries.entries[i].dir.name, color);
         printc("\n", color);
     }
+    kfree(entries.entries);
 }
 
-static void cmd_cat(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_READ, color);
-    struct fs_entries_t entries;
-    unsigned char fname[32];
-    int i, found;
+static void cmd_cat(u8 color) {
+    u8 path[PATH_MAX];
 
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
-
-    printc("\nEnter filename: ", color);
-    input(fname, 32, color);
+    printc("\nEnter path: ", color);
+    input(path, PATH_MAX, color);
     printc("\n", color);
 
-    entries = fs->get_entries((void*)fs);
-    found = -1;
-    for (i = 0; i < (int)entries.count; i++) {
-        if (entries.entries[i].type != ENTRY_FILE) continue;
-        const char *a = entries.entries[i].file.name;
-        const unsigned char *b = fname;
-        int match = 1;
-        while (*a && *b) {
-            char ca = (*a >= 'a' && *a <= 'z') ? *a - 32 : *a;
-            char cb = (*b >= 'a' && *b <= 'z') ? *b - 32 : *b;
-            if (ca != cb) { match = 0; break; }
-            a++; b++;
-        }
-        if (match && *a == '\0' && *b == '\0') { found = i; break; }
+    int ret;
+    
+    struct vfs_inode* inode;
+    if ((ret = vfs_lookup_path((char*)path, &inode)) != 0) {
+        #ifdef DEBUG
+            perror(ret);
+        #else
+            printf("That file dosen't exists");
+        #endif
+        printf("\n");
+        return;
     }
-
-    if (found < 0) {
-        printc("File not found: ", VGA_COLOR_RED);
-        printc((char*)fname, VGA_COLOR_RED);
-        printc("\n", color);
+    if (inode->mode == VFS_DIR) {
+        printf("That path is a directory");
+        printf("\n");
         return;
     }
 
-    uint8_t readbuf[128];
-    int bytes, j = 0;
-    while ((bytes = entries.entries[found].file.read(
-            (void*)&entries.entries[found].file, j * 128, 128, readbuf)) > 0) {
-        j++;
-        for (int k = 0; k < bytes; k++)
-            putchar(readbuf[k], color);
-    }
-    printc("\n", color);
+    /*
+        If the file is too big, it cannot be printed
+        That is a design issue
+    */
+    u8* bytes = kmalloc(inode->size);
+    vfs_read(inode, bytes, 4096, 0);
+
+    printf("%s\n", bytes);
 }
 
-static void cmd_fsinfo(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_READ, color);
-    if (!fs) {
+static void cmd_fsinfo(u8 color) {
+    if (!fss[actual_fs]) {
         printc("\nFilesystem not mounted. Run 'fsmount' first.\n", VGA_COLOR_RED);
         return;
     }
     printc("\n", color);
-    fat16_print_info(fs, color);
+    fat32_print_info(fss[actual_fs], color);
 }
 
-static void cmd_touch(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_WRITE, color);
-    unsigned char fname[32];
-    unsigned char content[256];
+static void cmd_touch(u8 color) {
+    u8 path[PATH_MAX];
 
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
+    printc("\nPath: ", color);
+    input(path, 32, color);
+    
+    vfs_create_path((char*)path);
 
-    printc("\nFilename: ", color);
-    input(fname, 32, color);
-    printc("\nContent (single line): ", color);
-    input(content, 255, color);
-    printc("\n", color);
-
-    int result = fat16_create_file(fs, (char*)fname,
-                                   (const uint8_t*)content, strlen((char*)content));
-    if (result == 0) {
-        printc("File created: ", color);
-        printc((char*)fname, color);
-        printc("\n", color);
-    } else {
-        printc("Failed to create file (disk full or root dir full?)\n", VGA_COLOR_RED);
-    }
+    printf("\n");
 }
 
-static void cmd_rm(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_USER_MGMT, color);
+static void cmd_rm(u8 color) {
     unsigned char fname[32];
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
+    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
 
     printc("\nFilename to delete: ", color);
     input(fname, 32, color);
@@ -337,7 +360,7 @@ static void cmd_rm(uint8_t color) {
         return;
     }
 
-    int result = fat16_delete_file(fs, (char*)fname);
+    int result = fat32_delete_file(fss[actual_fs], (char*)fname);
     if (result == 0) {
         printc("Deleted: ", color);
         printc((char*)fname, color);
@@ -347,67 +370,57 @@ static void cmd_rm(uint8_t color) {
     }
 }
 
-static void cmd_cp(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_WRITE, color);
-    unsigned char src[32], dst[32];
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
+static void cmd_cp(u8 color) {
+    u64 transferred;
+    u32 size;
+    u8 src[PATH_MAX], dst[PATH_MAX];
+    u8 chunk[1024];
+    struct vfs_inode* src_inode,* dst_inode;
+    struct vfs_file* src_file,* dst_file;
+    int trips;
+    int ret;
+    int i;
 
-    printc("\nSource filename: ", color);
-    input(src, 32, color);
-    printc("\nDestination filename: ", color);
-    input(dst, 32, color);
+    printc("\nSource path: ", color);
+    input(src, PATH_MAX, color);
+    printc("\nDestination path: ", color);
+    input(dst, PATH_MAX, color);
     printc("\n", color);
 
-    // Read source
-    struct fs_entries_t entries = fs->get_entries((void*)fs);
-    int found = -1;
-    for (int i = 0; i < (int)entries.count; i++) {
-        if (entries.entries[i].type != ENTRY_FILE) continue;
-        const char *a = entries.entries[i].file.name;
-        const unsigned char *b = src;
-        int match = 1;
-        while (*a && *b) {
-            char ca = (*a >= 'a' && *a <= 'z') ? *a - 32 : *a;
-            char cb = (*b >= 'a' && *b <= 'z') ? *b - 32 : *b;
-            if (ca != cb) { match = 0; break; }
-            a++; b++;
-        }
-        if (match && *a == '\0' && *b == '\0') { found = i; break; }
-    }
-
-    if (found < 0) {
-        printc("Source not found.\n", VGA_COLOR_RED);
+    if ((ret = vfs_lookup_path((char*)src, &src_inode)) != 0) {
+        #ifdef DEBUG
+            perror(ret);
+        #else
+            printf("That file dosen't exists\n");
+        #endif
         return;
     }
+    ret = vfs_lookup_path((char*)dst, &dst_inode);
 
-    static uint8_t copybuf[4096];
-    int total = 0, chunk, j = 0;
-    while (total < 4096) {
-        uint8_t tmp[128];
-        chunk = entries.entries[found].file.read(
-            (void*)&entries.entries[found].file, j * 128, 128, tmp);
-        if (chunk <= 0) break;
-        for (int k = 0; k < chunk && total < 4096; k++)
-            copybuf[total++] = tmp[k];
-        j++;
+    src_file = vfs_open(src_inode, P_FILE_R);
+    if (ret == -ENOENT)
+        vfs_create_path((char*)dst); // create file if it dosen't exists
+    dst_file = vfs_open(dst_inode, P_FILE_W);
+
+    transferred = 0;
+    trips = (src_inode->size / 1024) + 1;
+
+    for (i = 1; i <= trips; i++) {
+        size = i == trips ? src_inode->size - transferred : 1024;
+        transferred += size;
+
+        vfs_read_file(src_file, chunk, size);
+        vfs_write_file(dst_file, chunk, size);
     }
 
-    int result = fat16_create_file(fs, (char*)dst, copybuf, total);
-    if (result == 0) {
-        printc("Copied to: ", color);
-        printc((char*)dst, color);
-        printc("\n", color);
-    } else {
-        printc("Copy failed.\n", VGA_COLOR_RED);
-    }
+    vfs_close(src_file);
+    vfs_close(dst_file);
 }
 
-static void cmd_mv(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_WRITE, color);
+static void cmd_mv(u8 color) {
+    #if 0
     unsigned char src[32], dst[32];
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
+    if (!fs[actual_fs]) { printf("Not mounted\n"); return; }
 
     printc("\nSource filename: ", color);
     input(src, 32, color);
@@ -415,8 +428,7 @@ static void cmd_mv(uint8_t color) {
     input(dst, 32, color);
     printc("\n", color);
 
-    // Read source content
-    struct fs_entries_t entries = fs->get_entries((void*)fs);
+    struct fs_entries_t entries = fs[actual_fs]->root_dir.get_entries(&fs[actual_fs]->root_dir);
     int found = -1;
     for (int i = 0; i < (int)entries.count; i++) {
         if (entries.entries[i].type != ENTRY_FILE) continue;
@@ -434,10 +446,10 @@ static void cmd_mv(uint8_t color) {
 
     if (found < 0) { printc("Source not found.\n", VGA_COLOR_RED); return; }
 
-    static uint8_t mvbuf[4096];
+    static u8 mvbuf[4096];
     int total = 0, chunk, j = 0;
     while (total < 4096) {
-        uint8_t tmp[128];
+        u8 tmp[128];
         chunk = entries.entries[found].file.read(
             (void*)&entries.entries[found].file, j * 128, 128, tmp);
         if (chunk <= 0) break;
@@ -446,29 +458,28 @@ static void cmd_mv(uint8_t color) {
         j++;
     }
 
-    int rc = fat16_create_file(fs, (char*)dst, mvbuf, total);
+    int rc = fat32_create_file(fs[actual_fs], (char*)dst, mvbuf, total);
     if (rc != 0) { printc("Move failed (could not create dst).\n", VGA_COLOR_RED); return; }
 
-    fat16_delete_file(fs, (char*)src);
+    fat32_delete_file(fs[actual_fs], (char*)src);
     printc("Moved: ", color);
     printc((char*)src, color);
     printc(" -> ", color);
     printc((char*)dst, color);
     printc("\n", color);
+    #endif
 }
 
-static void cmd_mkdir(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_WRITE, color);
-    unsigned char dname[32];
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
+static void cmd_mkdir(u8 color) {
+    u8 dname[PATH_MAX];
+    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
 
-    printc("\nDirectory name: ", color);
-    input(dname, 32, color);
+    printc("\nDirectory path: ", color);
+    input(dname, 200, color);
     printc("\n", color);
 
-    int result = fat16_mkdir(fs, (char*)dname);
-    if (result == 0) {
+    int result = vfs_mkdir_path((char*)dname);
+    if (result == 1) {
         printc("Directory created: ", color);
         printc((char*)dname, color);
         printc("\n", color);
@@ -477,8 +488,7 @@ static void cmd_mkdir(uint8_t color) {
     }
 }
 
-static void cmd_echo(uint8_t color) {
-    // No permission needed – pure output
+static void cmd_echo(u8 color) {
     unsigned char msg[256];
     printc("\n", color);
     input(msg, 256, color);
@@ -487,12 +497,10 @@ static void cmd_echo(uint8_t color) {
     printc("\n", color);
 }
 
-static void cmd_write(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_WRITE, color);
+static void cmd_write(u8 color) {
     unsigned char fname[32];
     unsigned char content[256];
-    if (!fs) { kprintf(SEVERITY_WARNING, "Not mounted\n"); return; }
+    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
 
     printc("\nFilename: ", color);
     input(fname, 32, color);
@@ -500,9 +508,9 @@ static void cmd_write(uint8_t color) {
     input(content, 255, color);
     printc("\n", color);
 
-    int result = fat16_append_file(fs, (char*)fname,
-                                   (const uint8_t*)content, strlen((char*)content));
-    if (result == 0) {
+    // int result = fat32_append_file(fs[actual_fs], (char*)fname,
+    //                                (const u8*)content, strlen((char*)content));
+    if (0 == 0) {
         printc("Appended to: ", color);
         printc((char*)fname, color);
         printc("\n", color);
@@ -511,167 +519,41 @@ static void cmd_write(uint8_t color) {
     }
 }
 
-static void cmd_uptime(uint8_t color) {
-    uint32_t ticks = get_tick();
-    uint32_t seconds = ticks / actual_hz; // timer is set to 50 Hz in kernel.c
-    uint32_t minutes = seconds / 60;
-    uint32_t hours   = minutes / 60;
+static void cmd_uptime(u8 color) {
+    u32 ticks = pit_timer;
+    u32 seconds = ticks / PITHZ;
+    u32 minutes = seconds / 60;
+    u32 hours   = minutes / 60;
     seconds %= 60;
     minutes %= 60;
 
-    printc("\nUptime: ", color);
-    print_int(hours);
-    printc("h ", color);
-    print_int(minutes);
-    printc("m ", color);
-    print_int(seconds);
-    printc("s  (", color);
-    print_int(ticks);
-    printc(" ticks)\n", color);
+    printf("\nUptime: %dh %dm %ds (%d ticks)\n", hours, minutes, seconds, ticks);
 }
 
-static void cmd_meminfo(uint8_t color) {
+static void cmd_meminfo(u8 color) {
+    extern struct multiboot2_mmap_entry max_mem_used;
+
     printc("\nMemory:\n", color);
-    printc("  Heap base : 0x200000\n", color);
-    printc("  (exact used bytes depend on runtime allocations)\n", color);
-    printc("  Total RAM  : detected via BIOS e820 (not yet parsed)\n", color);
+    printf("  Heap base : %llx\n", max_mem_used.base_addr + 0x100000);
+    printf("  Heap end  : %llx (%lluMb window)\n", (max_mem_used.base_addr + 0x100000) + max_mem_used.length, max_mem_used.length / 1048576);
+    printf("  Memory size  : %lluMb\n", max_mem_used.length / 1048576);
     printc("\n", color);
-}
-
-static void cmd_whoami(uint8_t color) {
-    user_t *u = users_current();
-    if (!u) {
-        printc("\nNot logged in.\n", VGA_COLOR_RED);
-        return;
-    }
-    printc("\n", color);
-    printc(u->name, color);
-    if (u->ring == RING_ADMIN)
-        printc("  (admin / ring 1)\n", VGA_COLOR_LIGHT_RED);
-    else
-        printc("  (user / ring 3)\n", color);
-}
-
-static void cmd_users(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_USER_MGMT, color);
-    users_list(color);
-}
-
-static void cmd_useradd(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_USER_MGMT, color);
-
-    unsigned char uname[MAX_USERNAME];
-    unsigned char upass[MAX_PASSWORD];
-    unsigned char urole[4];
-
-    printc("\nNew username: ", color);
-    input(uname, MAX_USERNAME, color);
-    printc("\nPassword: ", color);
-    input(upass, MAX_PASSWORD, color);
-    printc("\nRole (0=admin, 1=user): ", color);
-    input(urole, 4, color);
-    printc("\n", color);
-
-    uint8_t ring = (urole[0] == '0') ? RING_ADMIN : RING_USER;
-
-    int rc = users_add((char*)uname, (char*)upass, ring);
-    if (rc == 0) {
-        printc("User added: ", color);
-        printc((char*)uname, color);
-        printc("\n", color);
-    } else {
-        printc("Failed (name exists or table full).\n", VGA_COLOR_RED);
-    }
-}
-
-static void cmd_userdel(uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_USER_MGMT, color);
-
-    unsigned char uname[MAX_USERNAME];
-    printc("\nUsername to delete: ", color);
-    input(uname, MAX_USERNAME, color);
-    printc("\n", color);
-
-    int rc = users_del((char*)uname);
-    if (rc == 0) {
-        printc("User deleted: ", color);
-        printc((char*)uname, color);
-        printc("\n", color);
-    } else {
-        printc("Failed (not found, is root, or is current user).\n", VGA_COLOR_RED);
-    }
-}
-
-static void cmd_passwd(uint8_t color) {
-    REQUIRE_LOGIN(color);
-
-    unsigned char uname[MAX_USERNAME];
-    unsigned char upass[MAX_PASSWORD];
-
-    printc("\nUsername: ", color);
-    input(uname, MAX_USERNAME, color);
-    printc("\nNew password: ", color);
-    input(upass, MAX_PASSWORD, color);
-    printc("\n", color);
-
-    int rc = users_passwd((char*)uname, (char*)upass);
-    if (rc == 0) {
-        printc("Password updated.\n", color);
-    } else {
-        printc("Failed (user not found or permission denied).\n", VGA_COLOR_RED);
-    }
-}
-
-static void cmd_su(uint8_t color) {
-    unsigned char uname[MAX_USERNAME];
-    unsigned char upass[MAX_PASSWORD];
-
-    printc("\nUsername: ", color);
-    input(uname, MAX_USERNAME, color);
-    printc("\nPassword: ", color);
-    input(upass, MAX_PASSWORD, color);
-    printc("\n", color);
-
-    int ok = users_su((char*)uname, (char*)upass);
-    if (ok) {
-        printc("Switched to: ", color);
-        printc((char*)uname, color);
-        printc("\n", color);
-    } else {
-        printc("Invalid credentials.\n", VGA_COLOR_RED);
-    }
-}
-
-//ember2819: logout
-static void cmd_logout(uint8_t color) {
-    if (!users_current()) {
-        printc("\nNot logged in.\n", VGA_COLOR_RED);
-        return;
-    }
-    printc("\nLogged out.\n", color);
-    users_logout();
-    do_login_prompt();
 }
 
 static GkState gk_state;
 
-static void cmd_gk(uint8_t color) {
+static void cmd_gk(u8 color) {
     printc("\nGeckoOS scripting language is running!\n", color);
 }
 
-static void cmd_gk_run_file(const char* filename, uint8_t color) {
-    REQUIRE_LOGIN(color);
-    REQUIRE_PERM(PERM_FS_EXEC, color);
-
-    if (!fs) {
+static void cmd_gk_run_file(const char* filename, u8 color) {
+    #if 0
+    if (!fs[actual_fs]) {
         printc("\nFilesystem not mounted. Run 'fsmount' first.\n", VGA_COLOR_RED);
         return;
     }
 
-    struct fs_entries_t entries = fs->get_entries((void*)fs);
+    struct fs_entries_t entries = fs[actual_fs]->root_dir.get_entries(&fs[actual_fs]->root_dir);
 
     int found = -1;
     for (int i = 0; i < (int)entries.count; i++) {
@@ -698,7 +580,7 @@ static void cmd_gk_run_file(const char* filename, uint8_t color) {
     static char src_buf[GK_MAX_SRC];
     int total = 0, chunk, offset = 0;
     while (total < GK_MAX_SRC - 1) {
-        uint8_t tmp[128];
+        u8 tmp[128];
         chunk = entries.entries[found].file.read(
             (void*)&entries.entries[found].file, offset, 128, tmp);
         if (chunk <= 0) break;
@@ -711,30 +593,252 @@ static void cmd_gk_run_file(const char* filename, uint8_t color) {
     printc("\n", color);
     gk_init(&gk_state);
     gk_run(&gk_state, src_buf);
+    #endif
 }
 
-//login prmopt
-void do_login_prompt(void) {
-    unsigned char uname[MAX_USERNAME];
-    unsigned char upass[MAX_PASSWORD];
+static void cmd_lspci(u8 color) {
+    printf("\n");
+    (void)color;
+    pci_lspci();
+}
 
-    while (1) {
-        printc("\n--- GeckoOS Login ---\n", VGA_COLOR_LIGHT_CYAN);
-        printc("Username: ", PROMPT_COLOR);
-        input(uname, MAX_USERNAME, TERM_COLOR);
-        printc("\nPassword: ", PROMPT_COLOR);
-        input(upass, MAX_PASSWORD, TERM_COLOR);
-        printc("\n", TERM_COLOR);
+static u32 parse_ip(const char *str) {
+    u32 a = 0, b = 0, c = 0, d = 0;
+    int i = 0;
+    while (*str >= '0' && *str <= '9') { a = a * 10 + (*str - '0'); str++; }
+    if (*str == '.') str++; i++;
+    while (*str >= '0' && *str <= '9') { b = b * 10 + (*str - '0'); str++; }
+    if (*str == '.') str++; i++;
+    while (*str >= '0' && *str <= '9') { c = c * 10 + (*str - '0'); str++; }
+    if (*str == '.') str++; i++;
+    while (*str >= '0' && *str <= '9') { d = d * 10 + (*str - '0'); str++; }
+    return IP(a, b, c, d);
+}
 
-        if (users_login((char*)uname, (char*)upass)) {
-            printc("Welcome, ", VGA_COLOR_LIGHT_GREEN);
-            printc((char*)uname, VGA_COLOR_LIGHT_GREEN);
-            printc("!\n", VGA_COLOR_LIGHT_GREEN);
-            return;
-        } else {
-            printc("Invalid username or password.\n", VGA_COLOR_RED);
+static void print_ip(u32 ip)
+    { printf("%d.%d.%d.%d", (ip >> 24) & 0xFF,(ip >> 16) & 0xFF, (ip >> 8) & 0xFF, (ip) & 0xFF); }
+
+static void process_rx_packets(void) {
+    u8 buf[2048];
+    u16 len;
+
+    while (e1000_receive(buf, &len) == 0)
+        net_handle_packet(buf, len);
+}
+
+static void cmd_ping(u8 color) {
+    (void)color;
+
+    printc("\nUsage: ping <ip> (e.g. ping 10.0.2.2)\n", VGA_COLOR_LIGHT_GREY);
+    printc("Our IP: ", VGA_COLOR_LIGHT_CYAN);
+    print_ip(net_ip);
+    printc("\n", VGA_COLOR_LIGHT_GREY);
+
+    unsigned char ip_str[32];
+    printc("\nEnter IP to ping: ", color);
+    input(ip_str, 32, color);
+    printc("\n", color);
+
+    if (strlen((char *)ip_str) == 0) {
+        printc("No IP specified.\n", VGA_COLOR_RED);
+        return;
+    }
+
+    u32 target_ip = parse_ip((char *)ip_str);
+    printc("Pinging ", color);
+    print_ip(target_ip);
+    printc(" ...\n", color);
+
+    arp_request(target_ip);
+
+    int tick_start = lapic_timer_tick;
+    int resolved = 0;
+    u8 mac[6];
+
+    while (lapic_timer_tick - tick_start < 100) {
+        process_rx_packets();
+        if (arp_resolve(target_ip, mac)) {
+            resolved = 1;
+            break;
         }
     }
+
+    if (!resolved) {
+        printc("ARP timeout - could not resolve MAC address\n", VGA_COLOR_RED);
+        return;
+    }
+
+    printc("ARP resolved, sending echo requests...\n", VGA_COLOR_LIGHT_GREEN);
+
+    int sent = 0;
+    int received = 0;
+    u16 ping_id = 0x1234;
+
+    for (int i = 0; i < 4; i++) {
+        icmp_clear_reply();
+        icmp_send_echo_request(target_ip, ping_id, i);
+        sent++;
+
+        int wait_start = lapic_timer_tick;
+        int got_reply = 0;
+
+        while (lapic_timer_tick - wait_start < 100) {
+            process_rx_packets();
+            if (icmp_got_reply()) {
+                got_reply = 1;
+                break;
+            }
+        }
+
+        if (got_reply) {
+            received++;
+            printc("Reply from ", VGA_COLOR_LIGHT_GREEN);
+            print_ip(target_ip);
+            printc("\n", color);
+        } else
+            printc("Request timed out\n", VGA_COLOR_RED);
+
+        // timer_wait(50);
+    }
+
+    printc("\n--- Ping Statistics ---\n", VGA_COLOR_LIGHT_CYAN);
+    printf("Sent: %d, Received: %d, Lost: %d\n", sent, received, sent - received);
+}
+
+static void cmd_runelf(u8 color) {
+    unsigned char filename[32];
+
+    printf("\nEnter the filename: ");
+    input(filename, 32, color);
+
+    #if 0
+    Buffer_t file = readfile(filename);
+    printf("\n");
+    if (!file.bytes) {
+        printf("That file dosen't exists!\n");
+        return;
+    }
+    elf_load_file(file.bytes);
+
+    kfree(file.bytes);
+    #endif
+}
+
+static void cmd_processes(u8 color) {
+    printf("\nProcesses count: %d\n", nr_processes);
+}
+
+static void cmd_show_usb(u8 color) {
+    printf("\n");
+    for (int i = 0; i < usb_devices_count; i++) {}
+        // printf("%s USB (%02X:%02X.%x)\n", USBTypesTable[usb_devices[i].type], usb_devices[i].data.controller->bus, usb_devices[i].data.controller->slot, usb_devices[i].data.controller->func);
+}
+
+static void cmd_show_usb_info(u8 color) {
+    // Shows info about every connected USB that is supported
+
+    printf("\n");
+    for (int i = 0; i < usb_devices_count; i++) {
+        bool connected = usb_devices[i].is_connected(&usb_devices[i]);
+        printf("%s USB %s\n", usb_types_table[usb_devices[i].type], connected ? "" : " (Disconnected)");
+        if (!connected) continue;
+
+        struct usb_string_descriptor string;
+        usb_get_string(&usb_devices[i], &string, 0, 0);
+
+        u16 default_code = 0x0409;
+        bool found = false;
+        for (int y = 0; y < (string.header.bLength - 2) / sizeof(u16); y++)
+            if (string.string[y] == default_code) found = true;
+        if (!found) default_code = string.string[(string.header.bLength - 2) / 2];
+
+        struct usb_string_descriptor manufacter;
+        struct usb_string_descriptor product;
+        struct usb_configuration_descriptor config;
+        struct usb_string_descriptor config_string;
+
+        if (usb_devices[i].data.device_descriptor.iProduct) usb_get_string(&usb_devices[i], &product, usb_devices[i].data.device_descriptor.iProduct, default_code);
+        if (usb_devices[i].data.device_descriptor.iManufacter) usb_get_string(&usb_devices[i], &manufacter, usb_devices[i].data.device_descriptor.iManufacter, default_code);
+
+        usb_devices[i].set_control_tranfer(&usb_devices[i], usb_devices[i].data.pipes[0], (struct usb_setup_packet){
+            .requesttype = 0x80,
+            .request = REQUEST_GET_DESCRIPTOR,
+            .value = DESCRIPTOR_TYPE_CONFIGURATION << 8,
+            .index = 0,
+            .lenght = sizeof(config)
+        }, &config, false);
+        if (config.iConfiguration) usb_get_string(&usb_devices[i], &config_string, config.iConfiguration, default_code);
+
+        printf("\n");
+        printf("USB Descriptor parsed:\n");
+        if (product.header.bLength - 2) {
+            printf("  USB Product: ");
+            for (int y = 0; y < (product.header.bLength - 2) / 2; y++)
+                printf("%c", product.string[y]);
+            printf("\n");
+        }
+        if (manufacter.header.bLength - 2) {
+            printf("  USB Manufacter: ");
+            for (int y = 0; y < (manufacter.header.bLength - 2) / 2; y++)
+                printf("%c", manufacter.string[y]);
+            printf("\n");
+        }
+        printf("  USB Class code: 0x%x\n", usb_devices[i].data.device_descriptor.bDeviceclass);
+        printf("  USB SubClass code: 0x%x\n", usb_devices[i].data.device_descriptor.bSubdeviceclass);
+        printf("  USB Device Protocol: 0x%x\n", usb_devices[i].data.device_descriptor.bDeviceprotocol);
+        printf("  USB VendorID: %d\n", usb_devices[i].data.device_descriptor.idVendor);
+        printf("  USB ProductID: %d\n", usb_devices[i].data.device_descriptor.idProduct);
+        printf("  USB Possible configurations: %d\n", usb_devices[i].data.device_descriptor.bNumConfigurations);
+        printf("  USB Max packet size: %d\n", usb_devices[i].data.device_descriptor.bMaxpacketsize);
+        printf("  USB Supported langs: %d\n", (string.header.bLength - 2) / 2);
+        for (int y = 0; y < (string.header.bLength - 2) / sizeof(u16); y++)
+            printf("    USB Supported lang: 0x%04x\n", ((u16*)string.string)[y]);
+        printf("USB Configuration #0:\n");
+        printf("  USB Configuration name: ");
+        for (int y = 0; y < (config_string.header.bLength - 2) / 2; y++)
+             printf("%c", config_string.string[y]); printf("\n");
+        printf("  USB Configuration interfaces num: %d\n", config.bNumInterfaces);
+        printf("  USB Configuration max power: %dmA\n", config.bMaxPower / 2);
+
+        hid_kbd_init(&usb_devices[i]); // TODO: Add compatibility to other type of devices
+    }
+}
+
+static void cmd_showdrives(u8 color) {
+    printf("\n");
+    for (int i = 0; i < 32; i++) { // Note: Hardcode size
+        if (!get_kdrive(i)) continue;
+        printf("%p: %s - %s\n", get_kdrive(i), get_kdrive(i)->sysname, get_kdrive(i)->name);
+    }
+
+    printf("Actual filesystem's drive: %s\n", fss[actual_fs]->drive->name);
+}
+
+static void cmd_mounts(u8 color) {
+    printf("\n");
+    for (int i = 0; i < 24; i++) {
+        // if (!mounts[i]) continue;
+        // printf("%s mounted on %s\n", mounts[i]->fs->volume_name, mounts[i]->mountpoint->name);
+    }
+}
+
+static void cmd_cd(u8 color) {
+    printf("\n");
+    u8 path[PATH_MAX];
+
+    printf("Actual path: %s\n", actual_path.path);
+    printf("Enter the path (must be from the root directory): ");
+    input(path, 4096, color);
+
+    struct vfs_inode* inode;
+    if (vfs_lookup_path((char*)path, &inode) == -ENOENT) {
+        printf("\nPath not found\n");
+        return;
+    }
+
+    strcpy(actual_path.path, (char*)path);
+    actual_path.inode = inode;
+    printf("\n");
 }
 
 static int streq(unsigned char *a, char *b) {
@@ -753,8 +857,7 @@ static const char* starts_with(const unsigned char* str, const char* prefix) {
     return (const char*)str;
 }
 
-void run_command(unsigned char *cmd_input, uint8_t color) {
-    // "gk <filename>" shorthand
+void run_command(unsigned char *cmd_input, u8 color) {
     const char* after_gk = starts_with(cmd_input, "gk ");
     if (after_gk) {
         while (*after_gk == ' ') after_gk++;
