@@ -6,7 +6,7 @@ isr_t interrupt_handlers[256];
 
 extern void kmain();
 void ud_exception_handler(registers_t* regs) {
-    printf("Exception UD\nInvalid Opcode: 0x%x in 0x%p\nJumping back to main function...\n", *(u8*)regs->rip, regs->rip);
+    printf("Exception UD\nInvalid Opcode: 0x%x in 0x%llu\nJumping back to main function...\n", *(u8*)regs->rip, regs->rip);
     asm volatile(
         "mov %0, %%rax\n"
         "jmpq *%%rax"

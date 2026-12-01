@@ -61,6 +61,8 @@ driver_init drivers[] = {
     keyboard_install
 };
 
+extern u64 _data_start;
+
 __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     #ifdef SERIAL_ENABLED
         serial_init();
@@ -81,7 +83,7 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     irq_install();
 
     if (has_apic) {
-        sti();
+        cli();
         if (lapic_init())
             printf("Setting up LAPIC failed.");
         
@@ -126,20 +128,13 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     kmain();
 }
 
-void anotherthing() {
-    const char text[] = "this is another thing?";
-    for (;;) {
-        // dprint_regs();
-    }
-}
-
-extern u64 _data_start;
-
 void kmain() {
     int i;
+
+    struct kdrive_t* drive;
     for (i = 0; i < 32; i++) { // Note: Hardcode size
-        if (!get_kdrive(i)) continue;
-        fsmount(i);
+        if (!(drive = get_kdrive(i))) continue;
+        fsmount(drive);
     }
 
     if (!fss[actual_fs]) {
@@ -163,10 +158,6 @@ void kmain() {
     #ifdef DEBUG
         dprintf("booted up\n");
     #endif
-
-    // create_process(anotherthing, (u64)anotherthing, &_data_start, (u64)&_data_start);
-
-    // printf("MAIN\n");
 
     while (1) {
         printc("gecko> ", PROMPT_COLOR);

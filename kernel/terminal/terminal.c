@@ -79,6 +79,17 @@ static int history_head  = 0;
 
 static bool follow_output = true;
 
+void reset_writting_pos() {
+    // terminal_column = cursor_x = x;
+    // terminal_row = viewport_top = y;
+
+    total_lines     = 0;
+    cursor_x        = 0;
+    terminal_column = 0;
+    terminal_row    = 0;
+    viewport_top    = 0;
+}
+
 void putchar(char c, u8 color)
 {
     if (fb_cols == 0)

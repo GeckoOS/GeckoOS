@@ -25,22 +25,19 @@ struct drive_fs_t *fs_partition_open(struct kdrive_t *drive, struct partition_t 
 	return 0;
 }
 
+#if 0
 void fs_free_entries(struct fs_entries_t *entries) {
 	
 }
+#endif
 
-int fsmount(int drive) {
+int fsmount(struct kdrive_t* d) {
     int i = 0;
     while (i < 16) {
         if (fss[i++]) continue;
         break;
     }
 
-    struct kdrive_t* d;
-    if (!(d = get_kdrive(drive))) {
-        // printc("No slave drive found. Is fat32.img attached as a second drive?\n", VGA_COLOR_RED);
-        return -ENODEV;
-    }
     d->fs = fss[i] = fs_partition_open(d, d->partitions.partitions);
     if (!fss[i]) {
         set_printf_color(VGA_COLOR_RED);

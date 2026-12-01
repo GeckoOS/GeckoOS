@@ -83,7 +83,7 @@ struct drive_fs_t
 struct drive_fs_t *fs_partition_open( struct kdrive_t *drive, struct partition_t *partition );
 void fs_free_entries( struct fs_entries_t *entries );
 
-int fsmount(int drive);
+int fsmount(struct kdrive_t* d);
 
 extern struct drive_fs_t* fss[16];
 extern int actual_fs;

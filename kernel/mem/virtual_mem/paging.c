@@ -1,8 +1,10 @@
 #include "arch/x86_64/isr.h"
 #include <gk/io.h>
+#include "drivers/vga.h"
 #include "terminal/printf.h"
 #include "drivers/framebuffer.h"
 #include "sys/types.h"
+#include "terminal/terminal.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <sys/std.h>
@@ -170,8 +172,8 @@ int mmio_unmap(u64 virt, u64 size) {
 // Panic (Page fault)
 
 void page_fault(registers_t* regs) {
-    u64 faulting_address;
-    asm volatile("movq %%cr2, %0" : "=r" (faulting_address));
+    u64 cr2;
+    asm volatile("movq %%cr2, %0" : "=r" (cr2));
 
     int present   = !(regs->err_code & 0x1); // Page not present
     int rw = regs->err_code & 0x2;           // Write operation?
@@ -180,11 +182,19 @@ void page_fault(registers_t* regs) {
     int id = regs->err_code & 0x10;          // Caused by an instruction fetch?
     ((void)id);
 
+    reset_writting_pos();
+
+    set_printf_color(VGA_COLOR_LIGHT_BLUE);
+
     printf("Page fault! ( ");
-    if (present) {printf("present ");}
-    if (rw) {printf("read-only ");}
-    if (us) {printf("user-mode ");}
-    if (reserved) {printf("reserved ");}
-    printf(") at 0x%p\nHalting...", faulting_address);
+    
+    if (present) printf("present ");
+    if (rw) printf("read-only ");
+    if (us) printf("user-mode ");
+    if (reserved) printf("reserved ");
+
+    printf(") at ");
+    set_printf_color(VGA_COLOR_CYAN);
+    printf("0x%llu", cr2);
     for (;;) halt();
 } 

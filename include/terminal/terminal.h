@@ -32,12 +32,13 @@ void printc(char *data, u8 COLOR);
 static u16 console_history[SCROLLBACK_LINES][VGA_TEXT_WIDTH]; //console history
 static int total_lines=0;//total lines in history should be update when terminal row is
 static int viewport_top=0;//viewport lines(the current line we at should be )
-//renders to vga
+
+// renders to vga
 void render_viewport();
-//scrolls up
 void scroll_up();
-//scrolls down
 void scroll_down();
+
+void reset_writting_pos();
 
 // Ember2819: clear command
 void terminal_clear(u8 color);
