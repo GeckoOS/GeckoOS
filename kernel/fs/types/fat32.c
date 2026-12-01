@@ -13,9 +13,9 @@
 #include <colors.h>
 #include <partition/partition.h>
 #include <fs/fs.h>
-#include "drivers/drives.h"
-#include "sys/types.h"
-#include "sys/errno.h"
+#include <drivers/drives.h>
+#include <sys/types.h>
+#include <sys/errno.h>
 
 #define IS_CLUSTER_VALID(x) (x >= 2 && x < FAT32_CLUSTER_BAD)
 

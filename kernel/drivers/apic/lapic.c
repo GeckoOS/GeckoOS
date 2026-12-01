@@ -1,10 +1,10 @@
-#include "drivers/apic/lapic.h"
-#include "drivers/acpi/acpi-driver.h"
-#include "arch/x86_64/irq.h"
-#include "mem/paging.h"
-#include "mem/physical_mem.h"
+#include <drivers/apic/lapic.h>
+#include <drivers/acpi/acpi-driver.h>
+#include <arch/x86_64/irq.h>
+#include <mem/paging.h>
+#include <mem/physical_mem.h>
 #include <gk/io.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/printf.h>
 
 #define IA32_APIC_BASE_MSR        0x1B

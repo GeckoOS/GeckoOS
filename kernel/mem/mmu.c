@@ -1,5 +1,5 @@
-#include "mem/mmu.h"
-#include "terminal/printf.h"
+#include <mem/mmu.h>
+#include <terminal/printf.h>
 
 static void *heap_ptr;
 static void *heap_end;

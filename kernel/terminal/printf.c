@@ -2,11 +2,11 @@
 #include <drivers/pit.h>
 #include <drivers/serial.h>
 #define NANOPRINTF_IMPLEMENTATION
-#include "drivers/vga.h"
-#include "sys/types.h"
-#include "terminal/printf.h"
-#include "terminal/terminal.h"
-#include "stdarg.h"
+#include <drivers/vga.h>
+#include <sys/types.h>
+#include <terminal/printf.h>
+#include <terminal/terminal.h>
+#include <stdarg.h>
 
 
 u8 printf_color = VGA_COLOR_WHITE;

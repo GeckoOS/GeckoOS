@@ -1,14 +1,14 @@
-#include "drivers/vga.h"
-#include "fs/vfs.h"
-#include "mem/mmu.h"
-#include "partition/partition.h"
-#include "sys/std.h"
-#include "terminal/terminal.h"
-#include "terminal/printf.h"
-#include "sys/errno.h"
-#include "fs/types/fat32.h"
-#include "fs/fs.h"
-#include "sys/types.h"
+#include <drivers/vga.h>
+#include <fs/vfs.h>
+#include <mem/mmu.h>
+#include <partition/partition.h>
+#include <sys/std.h>
+#include <terminal/terminal.h>
+#include <terminal/printf.h>
+#include <sys/errno.h>
+#include <fs/types/fat32.h>
+#include <fs/fs.h>
+#include <sys/types.h>
 
 struct drive_fs_t* fss[16];
 int actual_fs = 0;

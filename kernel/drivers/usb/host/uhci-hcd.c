@@ -4,19 +4,19 @@
     (C) Copyright 2026 Pumpkicks
 */
 
-#include "drivers/usb/host/uhci-hcd.h"
-#include "drivers/interfaces/uhci.h"
-#include "drivers/pci.h"
-#include "drivers/pit.h"
-#include "drivers/usb/hcd.h"
-#include "drivers/usb/host/uhci-hub.h"
-#include "drivers/usb/usb-hub.h"
-#include "mem/mmu.h"
-#include "sys/std.h"
+#include <drivers/usb/host/uhci-hcd.h>
+#include <drivers/interfaces/uhci.h>
+#include <drivers/pci.h>
+#include <drivers/pit.h>
+#include <drivers/usb/hcd.h>
+#include <drivers/usb/host/uhci-hub.h>
+#include <drivers/usb/usb-hub.h>
+#include <mem/mmu.h>
+#include <sys/std.h>
 #include <gk/io.h>
-#include "sys/types.h"
-#include "terminal/printf.h"
-#include "terminal/terminal.h"
+#include <sys/types.h>
+#include <terminal/printf.h>
+#include <terminal/terminal.h>
 #include <mem/physical_mem.h>
 
 u8 uhci_readb(const struct uhci_hcd *hcd, u16 offset) {

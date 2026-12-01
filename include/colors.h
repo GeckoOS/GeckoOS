@@ -3,7 +3,7 @@
 #define COLORS_H
 
 #include <drivers/vga.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 static const u8 BG_COLOR = VGA_COLOR_BLACK;
 static const u8 TERM_COLOR = VGA_COLOR_WHITE | BG_COLOR << 4;

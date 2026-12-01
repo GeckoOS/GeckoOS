@@ -1,6 +1,6 @@
 #pragma once
-#include "arch/x86_64/isr.h"
-#include "sys/types.h"
+#include <arch/x86_64/isr.h>
+#include <sys/types.h>
 #include <stdbool.h>
 
 #define PAGE_SIZE        4096ULL

@@ -1,8 +1,8 @@
-#include "drivers/ps2.h"
-#include "drivers/pit.h"
+#include <drivers/ps2.h>
+#include <drivers/pit.h>
 #include <gk/io.h>
 #include <stdbool.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/printf.h>
 
 /*

@@ -1,15 +1,15 @@
 
-#include "drivers/apic/lapic.h"
-#include "drivers/ps2mouse.h"
-#include "drivers/ps2.h"
-#include "arch/x86_64/irq.h"
-#include "drivers/vga.h"
+#include <drivers/apic/lapic.h>
+#include <drivers/ps2mouse.h>
+#include <drivers/ps2.h>
+#include <arch/x86_64/irq.h>
+#include <drivers/vga.h>
 #include <gk/io.h>
-#include "terminal/printf.h"
-#include "terminal/terminal.h"
+#include <terminal/printf.h>
+#include <terminal/terminal.h>
 #include <sys/std.h>
 #include <stdbool.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 int g_mouse_x_pos = 0, g_mouse_y_pos = 0;
 MOUSE_STATUS g_status;

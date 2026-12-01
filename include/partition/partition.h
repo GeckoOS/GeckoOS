@@ -1,7 +1,7 @@
 #ifndef PARTITION_H
 #define PARTITION_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 struct partition_t
 {

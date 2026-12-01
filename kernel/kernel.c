@@ -1,40 +1,28 @@
-#include "boot/multiboot2.h"
-#include "drivers/acpi/acpi-driver.h"
-#include "drivers/apic/lapic.h"
-#include "drivers/ps2.h"
-#include "arch/x86_64/isr.h"
+#include <drivers/acpi/acpi-driver.h>
+#include <drivers/apic/lapic.h>
+#include <drivers/ps2.h>
 #include <drivers/pit.h>
-#include "mem/mmu.h"
+#include <mem/mmu.h>
 #include <colors.h>
 #include <commands.h>
 #include <drivers/apic/ioapic.h>
-#include <drivers/drives.h>
-#include <drivers/pci.h>
-#include <drivers/serial.h>
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/irq.h>
-#include <drivers/vga.h>
-#include <layouts/kb_layouts.h>
 #include <mem/paging.h>
 #include <mem/physical_mem.h>
 #include <net/arp.h>
 #include <net/net.h>
-#include "scheduler/process.h"
-#include "sys/types.h"
-#include "terminal/printf.h"
 #include <terminal/terminal.h>
-#include <fs/fs.h>
-#include <drivers/hid/keyboard.h>
-#include <fs/vfs.h>
+#include <drivers/pci.h>
 #include <fs/types/devfs.h>
 #include <sys/errno.h>
 #ifdef DEBUG
 #   ifdef ACPI_ENABLED
-#       include "drivers/acpi/acpi.h"
+#       include <drivers/acpi/acpi.h>
 #   endif
 #endif
 #ifdef SERIAL_ENABLED
-#   include "drivers/serial.h"
+#   include <drivers/serial.h>
 #endif
 
 #define GECKO_VERSION "26.03"

@@ -1,10 +1,10 @@
-#include "drivers/acpi/acpi-driver.h"
-#include "drivers/apic/ioapic.h"
-#include "drivers/apic/lapic.h"
+#include <drivers/acpi/acpi-driver.h>
+#include <drivers/apic/ioapic.h>
+#include <drivers/apic/lapic.h>
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/isr.h>
 #include <gk/io.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/printf.h>
 #include <terminal/terminal.h>
 

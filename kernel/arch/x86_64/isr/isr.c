@@ -1,5 +1,5 @@
 #include <arch/x86_64/isr.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/printf.h>
 
 isr_t interrupt_handlers[256];

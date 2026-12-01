@@ -1,9 +1,9 @@
 #pragma once
 
-#include "drivers/hid/keyboard.h"
-#include "drivers/ps2keyboard.h"
+#include <drivers/hid/keyboard.h>
+#include <drivers/ps2keyboard.h>
 #include <terminal/printf.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 extern volatile u8 actual_input;
 extern volatile u8 last_scancode;

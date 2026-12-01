@@ -11,7 +11,7 @@
 #endif
 
 #include <stdarg.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 typedef void (*npf_putc)(int c, void *ctx);
 

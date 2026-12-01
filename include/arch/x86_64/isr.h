@@ -1,7 +1,7 @@
 #ifndef _ISR_H
 #define _ISR_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 typedef struct registers
 {

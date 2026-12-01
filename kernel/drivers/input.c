@@ -1,7 +1,7 @@
 // Globalize the inputs (from ps2 or usbs)
 
-#include "layouts/kb_layouts.h"
-#include "sys/types.h"
+#include <layouts/kb_layouts.h>
+#include <sys/types.h>
 
 /*
     actual_input:

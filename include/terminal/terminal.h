@@ -2,8 +2,8 @@
 #ifndef TERMINAL_H
 #define TERMINAL_H
 
-#include "sys/types.h"
-#include "drivers/ps2mouse.h"
+#include <sys/types.h>
+#include <drivers/ps2mouse.h>
 #include <drivers/ps2keyboard.h>
 #include <drivers/vga.h>
 

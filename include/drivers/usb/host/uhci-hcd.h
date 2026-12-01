@@ -1,8 +1,8 @@
 #pragma once
 
-#include "drivers/pci.h"
-#include "drivers/usb/hcd.h"
-#include "sys/types.h"
+#include <drivers/pci.h>
+#include <drivers/usb/hcd.h>
+#include <sys/types.h>
 
 enum uhci_rh_state {
     UHCI_RH_RUNNING = 1,

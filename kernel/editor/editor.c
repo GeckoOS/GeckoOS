@@ -5,7 +5,7 @@
 #include <drivers/ps2keyboard.h>
 #include <fs/types/fat32.h>
 #include <fs/fs.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <stdbool.h>
 
 #define ED_W  VGA_TEXT_WIDTH

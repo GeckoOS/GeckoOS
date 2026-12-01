@@ -1,4 +1,4 @@
-#include "partition/partition.h"
+#include <partition/partition.h>
 #include <drivers/drives.h>
 #include <mem/mmu.h>
 #include <sys/std.h>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fs/vfs.h"
-#include "sys/types.h"
+#include <fs/vfs.h>
+#include <sys/types.h>
 
 struct devfs_node {
     struct vfs_inode* inode;

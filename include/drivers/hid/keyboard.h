@@ -1,8 +1,8 @@
 #pragma once
 
 #include <stdbool.h>
-#include "drivers/usb.h"
-#include "layouts/kb_layouts.h"
+#include <drivers/usb.h>
+#include <layouts/kb_layouts.h>
 
 struct KeyboardReport {
     u8 modifier_key_status;

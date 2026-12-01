@@ -5,8 +5,8 @@
 #include <mem/physical_mem.h>
 #include <mem/paging.h>
 #include <gk/io.h>
-#include "drivers/apic/lapic.h"
-#include "sys/types.h"
+#include <drivers/apic/lapic.h>
+#include <sys/types.h>
 #include <arch/x86_64/isr.h>
 #include <drivers/vga.h>
 #include <terminal/printf.h>

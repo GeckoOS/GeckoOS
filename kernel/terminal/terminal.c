@@ -1,8 +1,8 @@
-#include "drivers/vga.h"
+#include <drivers/vga.h>
 #include <drivers/framebuffer.h>
 #include <drivers/ps2keyboard.h>
 #include <drivers/ps2mouse.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/terminal.h>
 #include <drivers/input.h>
 #include <drivers/serial.h>

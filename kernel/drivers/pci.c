@@ -1,13 +1,13 @@
 #include <drivers/interfaces/uhci.h>
-#include "drivers/mass_storage_controller/ahci.h"
-#include "drivers/ide.h"
-#include "drivers/usb/host/uhci-hcd.h"
+#include <drivers/mass_storage_controller/ahci.h>
+#include <drivers/ide.h>
+#include <drivers/usb/host/uhci-hcd.h>
 #include <drivers/pci.h>
 #include <drivers/e1000.h>
 #include <mem/mmu.h>
 #include <gk/io.h>
 #include <stddef.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/printf.h>
 
 #define PCI_CFG_ADDR 0xCF8

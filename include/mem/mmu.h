@@ -1,7 +1,7 @@
 #ifndef _MEM_H
 #define _MEM_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 #define ALIGN(x, y) (((x) + (y-1)) & ~(y-1))
 #define assert(x) if(!x) { printf("%s: assertion failed (%s)\n", __func__, #x); for(;;); }

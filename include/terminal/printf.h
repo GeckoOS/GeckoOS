@@ -9,7 +9,7 @@
 #define NANOPRINTF_USE_BINARY_FORMAT_SPECIFIERS      1
 #define NANOPRINTF_USE_WRITEBACK_FORMAT_SPECIFIERS   0
 
-#include "terminal/npf.h"
+#include <terminal/npf.h>
 
 int printf(const char *fmt, ...);
 int snprintf(char *buf, size_t siz, const char *fmt, ...);

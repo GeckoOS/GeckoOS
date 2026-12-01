@@ -1,7 +1,7 @@
 #ifndef COMMANDS_H
 #define COMMANDS_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 typedef struct {
     char *name;

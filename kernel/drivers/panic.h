@@ -1,7 +1,7 @@
 #ifndef PANIC_H
 #define PANIC_H
 
-#include "../terminal/terminal.h"
+#include <../terminal/terminal.h>
 
 static inline void PANIC(char* str) {
     

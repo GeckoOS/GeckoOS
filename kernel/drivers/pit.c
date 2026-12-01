@@ -1,8 +1,8 @@
-#include "drivers/pit.h"
+#include <drivers/pit.h>
 #include <gk/io.h>
 #include <arch/x86_64/irq.h>
-#include "scheduler/process.h"
-#include "sys/types.h"
+#include <scheduler/process.h>
+#include <sys/types.h>
 #include <terminal/printf.h>
 
 volatile u64 pit_timer;

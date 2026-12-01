@@ -22,21 +22,21 @@
 #if 0
 
 #include <drivers/interfaces/uhci.h>
-#include "drivers/hid/keyboard.h"
-#include "drivers/pci.h"
-#include "drivers/pit.h"
-#include "arch/x86_64/irq.h"
-#include "arch/x86_64/isr.h"
-#include "drivers/usb/host/uhci-hcd.h"
-#include "drivers/usb.h"
-#include "gk/gk.h"
-#include "mem.h"
-#include "ports.h"
+#include <drivers/hid/keyboard.h>
+#include <drivers/pci.h>
+#include <drivers/pit.h>
+#include <arch/x86_64/irq.h>
+#include <arch/x86_64/isr.h>
+#include <drivers/usb/host/uhci-hcd.h>
+#include <drivers/usb.h>
+#include <gk/gk.h>
+#include <mem.h>
+#include <ports.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <terminal/printf.h>
-#include "drivers/vga.h"
-#include "sys/errno.h"
+#include <drivers/vga.h>
+#include <sys/errno.h>
 #include <mem/paging.h>
 
 // TODO: Remake all of this code, i think that a uhci dosen't create usb devices inside of its code

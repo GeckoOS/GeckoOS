@@ -1,7 +1,7 @@
 #ifndef MOUSE_H
 #define MOUSE_H
 
-#include "arch/x86_64/isr.h"
+#include <arch/x86_64/isr.h>
 
 #define MOUSE_CMD_RESET                    0xFF
 #define MOUSE_CMD_RESEND                   0xFE

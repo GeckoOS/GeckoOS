@@ -1,13 +1,13 @@
-#include "fs/vfs.h"
-#include "fs/types/fat32_vfs.h"
-#include "fs/types/devfs.h"
-#include "fs/fs.h"
-#include "mem/mmu.h"
-#include "sys/std.h"
-#include "sys/types.h"
+#include <fs/vfs.h>
+#include <fs/types/fat32_vfs.h>
+#include <fs/types/devfs.h>
+#include <fs/fs.h>
+#include <mem/mmu.h>
+#include <sys/std.h>
+#include <sys/types.h>
 #include <terminal/printf.h>
-#include "sys/errno.h"
-#include "terminal/terminal.h"
+#include <sys/errno.h>
+#include <terminal/terminal.h>
 
 struct vfs_inode_ops* vfs_ops[4]; // 0 = FAT32, 1 = devfs
 
