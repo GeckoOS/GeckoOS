@@ -60,7 +60,6 @@ static page_table_t *new_address_space(void)
     return pml4;
 }
 
-extern struct multiboot2_mmap_entry max_mem_used;
 u32 create_process(void *entry_point, u64 entry_to, void *data_point, u64 data_to)
 {
     page_table_t *pml4 = new_address_space();
@@ -70,7 +69,7 @@ u32 create_process(void *entry_point, u64 entry_to, void *data_point, u64 data_t
         if (!vmm_map(pml4, phys, phys, PTE_PRESENT | PTE_WRITABLE))
             return false;
     }
-    for (u64 phys = max_mem_used.base_addr; phys < max_mem_used.length; phys += PAGE_SIZE) {
+    for (u64 phys = (u64)get_heap_addr(); phys < get_heap_length(); phys += PAGE_SIZE) {
         if (!vmm_map(pml4, phys, phys, PTE_PRESENT | PTE_WRITABLE))
             return false;
     }

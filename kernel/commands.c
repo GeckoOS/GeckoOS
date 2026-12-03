@@ -537,12 +537,13 @@ static void cmd_uptime(u8 color) {
 }
 
 static void cmd_meminfo(u8 color) {
-    extern struct multiboot2_mmap_entry max_mem_used;
+    const u64 base = (u64)get_heap_addr() + 0x100000;
+    const u64 length = get_heap_length();
 
     printc("\nMemory:\n", color);
-    printf("  Heap base : %llx\n", max_mem_used.base_addr + 0x100000);
-    printf("  Heap end  : %llx (%lluMb window)\n", (max_mem_used.base_addr + 0x100000) + max_mem_used.length, max_mem_used.length / 1048576);
-    printf("  Memory size  : %lluMb\n", max_mem_used.length / 1048576);
+    printf("  Heap base : %llx\n", base);
+    printf("  Heap end  : %llx (%lluMb window)\n", base + length, length / 1048576);
+    printf("  Memory size  : %lluMb\n", length / 1048576);
     printc("\n", color);
 }
 

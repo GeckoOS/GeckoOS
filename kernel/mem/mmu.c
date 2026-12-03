@@ -1,4 +1,6 @@
+#include <sys/types.h>
 #include <mem/mmu.h>
+#include <boot/multiboot2.h>
 #include <terminal/printf.h>
 
 static void *heap_ptr;
@@ -82,3 +84,9 @@ void kfree(void *p) {
         debug_printf(NULL, "\n-- Heap dump end --\n\r");
     }
 #endif
+
+extern struct multiboot2_mmap_entry heap;
+void* get_heap_addr()
+    { return (void*)heap.base_addr; }
+u64 get_heap_length()
+    { return heap.length; }

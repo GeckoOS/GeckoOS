@@ -56,3 +56,17 @@ int snprintf(char *restrict buf, size_t siz, const char *restrict fmt, ...) {
     va_end(a);
     return r;
 }
+
+char* get_guid_text(u128 guid) {
+    static char buffer[40];
+
+    snprintf(buffer, 39, "%08llX-%04llX-%04llX-%04llX-%012llX",
+        (u64)((guid.high >> 32) & 0xFFFFFFFF),
+        (u64)((guid.high >> 16) & 0xFFFF),
+        (u64)(guid.high & 0xFFFF),
+        (u64)((guid.low >> 48) & 0xFFFF),
+        (u64)(guid.low & 0xFFFFFFFFFFFF)
+    );
+
+    return buffer;
+}

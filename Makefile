@@ -51,7 +51,7 @@ fat32.img:
 	mkfs.fat -F 32 -n "GECKOOS" fat32.img
 	@echo "fat32.img created."
 
-run-fat32: gecko.iso fat32.img
+run-fat32: gecko.iso # fat32.img
 	qemu-system-x86_64 \
 	  -cdrom gecko.iso \
 	  -drive format=raw,file=fat32.img \

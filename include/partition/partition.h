@@ -13,14 +13,17 @@ struct partition_t
 
 enum partition_type_t
 {
-	PARTITION_NONE,
+	PARTITION_NONE, // Or RAW
 	PARTITION_MBR,
 	PARTITION_GPT,
+	PARTITION_GPT_SECURITY_PARTITION
 };
 
 struct partition_table_t
 {
 	u8 count;
+	void* info; // For GPT Disks
+
 	enum partition_type_t type;
 	struct partition_t *partitions;
 };

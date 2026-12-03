@@ -4,10 +4,10 @@
 #include <sys/types.h>
 
 #define ALIGN(x, y) (((x) + (y-1)) & ~(y-1))
-#define assert(x) if(!x) { printf("%s: assertion failed (%s)\n", __func__, #x); for(;;); }
-#define KERNEL_VIRT_BASE 0xFFFFFFFF80000000
-#define HEAP_ALIGN 16
 
+#define KERNEL_VIRT_BASE 0xFFFFFFFF80000000
+
+#define HEAP_ALIGN 16
 typedef struct header {
     u64 size;
     unsigned int free : 1;
@@ -24,5 +24,8 @@ void kfree(void* p);
 #ifdef DEBUG
     void dump_heap();
 #endif
+
+void* get_heap_addr();
+u64 get_heap_length();
 
 #endif

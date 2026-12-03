@@ -36,7 +36,6 @@ void kmain();
     extern struct multiboot2_tag_bootloader_name* bootloader_info;
 #endif
 
-extern struct multiboot2_mmap_entry max_mem_used;
 bool has_apic;
 
 typedef void (*driver_init)();
@@ -57,7 +56,7 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     #endif
 
     initialize_memory_manager_from_mbi(mbi);
-    kalloc_init(max_mem_used.base_addr + 0x100000, max_mem_used.length);
+    kalloc_init((u64)get_heap_addr() + 0x100000, get_heap_length());
 
     if (!vmm_init()) {
         printc("Vmm_init failed -- halting\n", VGA_COLOR_RED);
@@ -126,7 +125,8 @@ void kmain() {
     }
 
     if (!fss[actual_fs]) {
-        printf("There is no filesystem available, Exploding...\n");
+        printf("There is no filesystem available\n");
+        goto loop;
     }
 
     // Adds the first drive partition's filesystem to the virtual filesystems array
@@ -143,6 +143,7 @@ void kmain() {
     vfs_mkdir_path("/dev");
     vfs_mount("/dev", get_vfs_(1));
 
+loop:
     #ifdef DEBUG
         dprintf("booted up\n");
     #endif

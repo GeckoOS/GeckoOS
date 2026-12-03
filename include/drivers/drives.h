@@ -25,6 +25,9 @@ struct kdrive_t
 	kdrive_write_sectors write;
 
 	struct drive_fs_t* fs;
+
+	u32 disabled : 1;
+	u8 sector_buffer[512];
 };
 
 void register_kdrive( struct kdrive_t* drive );

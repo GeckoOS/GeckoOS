@@ -30,3 +30,5 @@ int debug_printf(const char* function_name, const char *fmt, ...);
 #define pretty_printf(...) {printc((char*)__FUNCTION__, VGA_COLOR_WHITE); printc((char*)": ", VGA_COLOR_WHITE); printf(__VA_ARGS__);}
 
 #endif
+
+char* get_guid_text(u128 guid);
