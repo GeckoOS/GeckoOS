@@ -6,6 +6,11 @@
 #define GPT_HEADER_LBA 1
 #define GPT_PARTITIONS_END_LBA 33
 
+struct gpt_partition_extra {
+	u128 type, guid;
+	char* name;
+};
+
 struct gpt_partition_header {
 	u64 signature;
 	u32 revision;

@@ -11,6 +11,13 @@
 #define CRC32_FAST
 #include <drivers/crc32.h>
 
+/*
+	drives.c
+
+	This file decides whether a disk is GPT, MBR or RAW and gets
+	its partitions
+*/
+
 struct kdrive_t* drives[32];
 
 #define IS_MBR(sector) (sector[510] == 0x55 && sector[511] == 0xAA)
@@ -82,9 +89,11 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 	struct gpt_partition* partition;
 	struct gpt_info* extra_info;
 	u64 size; // Of partitions
+	u8 partition_name_size;
 	int retval;
 	int partitions_count;
 
+	partition_name_size = sizeof(partition->partition_name) / 2;
 	if ((retval = get_gpt_header(drive, &header)) == -ERR_CORRUPT_HEADER)
 		return retval;
 
@@ -115,9 +124,30 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 			disk_partitions[disk_partitions_count].size = partition->lba_start - partition->lba_end;
 
 			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
+			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 1)) >> 1; // Check the Legacy BIOS Bootable bit
 			#ifdef DEBUG
-				if (disk_partitions[disk_partitions_count].flags)
+				if (disk_partitions[disk_partitions_count].flags & (1L << 60))
 					dprintf("partition is read only\n");
+				if (disk_partitions[disk_partitions_count].flags & (1L << 1))
+					dprintf("partition has the legacy bios bootable bit\n");
+			#endif
+
+			disk_partitions[disk_partitions_count].gpt = kmalloc(sizeof(struct gpt_partition_extra));
+			disk_partitions[disk_partitions_count].gpt->type = partition->type_guid;
+			disk_partitions[disk_partitions_count].gpt->guid = partition->guid;
+			
+			disk_partitions[disk_partitions_count].gpt->name = kmalloc(partition_name_size); // partition->partition_name is UTF16 (we want UTF8)
+			memset(disk_partitions[disk_partitions_count].gpt->name, 0, partition_name_size);
+
+			#if 0 // TODO: Convert UTF16 to something that we can fucking read
+				// Gets the partition name
+				for (int i = 0; i < sizeof(partition->partition_name); i++) {
+					disk_partitions[disk_partitions_count].gpt->name[i ? i / 2 : i] = partition->partition_name[i];
+				}
+
+				#ifdef DEBUG
+					dprintf("partition name is %s\n", disk_partitions[disk_partitions_count].gpt->name);
+				#endif
 			#endif
 
 			npf_snprintf(sysname, 10, "gp%x", disk_partitions_count);

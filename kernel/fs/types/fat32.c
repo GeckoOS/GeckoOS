@@ -19,6 +19,9 @@
 
 #define IS_CLUSTER_VALID(x) (x >= 2 && x < FAT32_CLUSTER_BAD)
 
+#define RO_MACRO(fs) if (IS_PARTITION_READ_ONLY(fs->partition) || !IS_PARTITION_FORCE_WRITING(fs->partition)) \
+                        return -ENODEV; // Partition in read only and force writing is disabled
+
 typedef struct __attribute__((packed)) {
     u8  name[8];
     u8  ext[3];
@@ -294,6 +297,8 @@ static u32 fat32_get_cluster(struct kdrive_t *drive, FAT32_Volume *pvol, u32 fir
 }
 
 size_t fat32_write_file(struct drive_file_t* file, size_t offset, const u8 *content, size_t len) {
+    RO_MACRO(file->fs);
+
     struct kdrive_t *drive = file->fs->drive;
     FAT32_Volume *pvol = file->fs->userdata1;
 
@@ -430,6 +435,8 @@ static int dir_search_cb(FAT32_DirEntry *e, u32 lba,
 int fat32_create_file(struct drive_fs_t *fs, u32 dir_cluster, char *name,
                        const u8 *content, size_t len)
 {
+    RO_MACRO(fs)
+
     FAT32_Volume   *pvol  = (FAT32_Volume *)fs->userdata1;
     struct kdrive_t *drive = fs->drive;
 
@@ -464,7 +471,8 @@ int fat32_create_file(struct drive_fs_t *fs, u32 dir_cluster, char *name,
 
 int fat32_delete_file(struct drive_fs_t *fs, char *name)
 {
-    if (!fs) return -EINVAL;
+    RO_MACRO(fs)
+
     FAT32_Volume   *pvol  = (FAT32_Volume *)fs->userdata1;
     struct kdrive_t *drive = fs->drive;
 
@@ -491,7 +499,8 @@ int fat32_delete_file(struct drive_fs_t *fs, char *name)
 //ember2819
 int fat32_mkdir(struct drive_fs_t *fs, u32 dir_cluster, const char *name)
 {
-    if (!fs || !name) return -EINVAL;
+    RO_MACRO(fs)
+
     FAT32_Volume   *pvol  = (FAT32_Volume *)fs->userdata1;
     struct kdrive_t *drive = fs->drive;
 
@@ -512,8 +521,6 @@ int fat32_mkdir(struct drive_fs_t *fs, u32 dir_cluster, const char *name)
     u32 cluster = fat32_alloc_cluster(drive, pvol);
     entry.first_cluster_low = cluster & 0xFFFF;
     entry.first_cluster_high = cluster << 16;
-
-    // printf("allocated cluster: %x\n", cluster);
 
     return fat32_write_dir_entry(drive, ctx.found_lba, ctx.found_idx, &entry);
 }
@@ -668,6 +675,7 @@ struct drive_fs_t *fat32_drive_open(struct kdrive_t *drive,
     memcpy(pvolume, &volume, sizeof(FAT32_Volume));
 
     filesystem->drive       = drive;
+    filesystem->partition   = partition;
     filesystem->userdata1   = pvolume;
 
     filesystem->root_dir.name[0] = '/';

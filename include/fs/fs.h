@@ -74,7 +74,10 @@ struct fs_entries_t
 struct drive_fs_t
 {
 	char volume_name[32];
+	
 	struct kdrive_t *drive;
+	struct partition_t* partition;
+
 	void *userdata1;
 	size_t userdata2;
 	struct drive_dir_t root_dir;

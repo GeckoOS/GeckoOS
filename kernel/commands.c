@@ -485,12 +485,10 @@ static void cmd_mkdir(u8 color) {
     printc("\n", color);
 
     int result = vfs_mkdir_path((char*)dname);
-    if (result == 1) {
-        printc("Directory created: ", color);
-        printc((char*)dname, color);
-        printc("\n", color);
-    } else {
-        printc("Failed to create directory.\n", VGA_COLOR_RED);
+    
+    if (result != 0) {
+        printf("Failed to create directory\n");
+        if (result == -ENODEV) printf("Partition may be in read only\n");
     }
 }
 

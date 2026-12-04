@@ -3,6 +3,9 @@
 
 #include <sys/types.h>
 
+#define IS_PARTITION_READ_ONLY(partition) (partition->flags & 1)
+#define IS_PARTITION_FORCE_WRITING(partition) (partition->flags & 2)
+
 struct partition_t
 {
 	char* sysname;
@@ -15,9 +18,11 @@ struct partition_t
 		BIT      REASON
 
 		0		 Read Only
-		1		 Bootable
+		1		 Force writing, This bit ignores read only bit
+		2		 Bootable
 		And the rest are unused
 	*/
+	struct gpt_partition_extra* gpt; // More information about the partition (This is only used in GPT disks)
 };
 
 enum partition_type_t
