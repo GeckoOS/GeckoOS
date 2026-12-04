@@ -7,6 +7,10 @@
 #include <drivers/drives.h>
 #include <fs/fs.h>
 
+#define FAT32_SIGNATURE_POS 0x1FE
+#define FAT32_SIGNATURE1    0x55
+#define FAT32_SIGNATURE2    0xAA
+
 typedef struct __attribute__((packed)) {
     u8  jmp_boot[3];
     u8  oem_name[8];
@@ -52,7 +56,7 @@ typedef struct {
     struct kdrive_t *drive;
 } FAT32_Volume;
 
-struct drive_fs_t *fat32_drive_open( struct kdrive_t *drive, struct partition_t *partition );
+struct drive_fs_t *fat32_drive_open( struct kdrive_t *drive, struct partition *partition );
 struct drive_fs_t *fat32_drive_close( struct drive_fs_t *fs );
 
 int fat32_create_file( struct drive_fs_t *fs, u32 dir_cluster, char *name,

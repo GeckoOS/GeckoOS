@@ -6,10 +6,10 @@
 #define IS_PARTITION_READ_ONLY(partition) (partition->flags & 1)
 #define IS_PARTITION_FORCE_WRITING(partition) (partition->flags & 2)
 
-struct partition_t
+struct partition
 {
 	char* sysname;
-	u8 type;
+	u32 type;
 	u64 lba;
 	u64 size;
 
@@ -39,7 +39,7 @@ struct partition_table_t
 	void* info; // For GPT Disks
 
 	enum partition_type_t type;
-	struct partition_t *partitions;
+	struct partition *partitions;
 };
 
 #endif

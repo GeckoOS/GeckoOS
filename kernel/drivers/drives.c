@@ -6,6 +6,7 @@
 #include <terminal/printf.h>
 #include <partition/mbr.h>
 #include <partition/gpt.h>
+#include <fs/fs.h>
 #include <sys/math.h>
 
 #define CRC32_FAST
@@ -81,7 +82,7 @@ corrupted:
 */
 static int load_gpt_parameters(struct kdrive_t *drive) {
 	static char sysname[10];
-	struct partition_t disk_partitions[128];
+	struct partition disk_partitions[128];
 	u8 disk_partitions_count = 0;
 
 	struct gpt_partition_header header;
@@ -120,7 +121,6 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 
 			// TODO: Check partitions array entries CRC32
 			disk_partitions[disk_partitions_count].lba = partition->lba_start;
-			disk_partitions[disk_partitions_count].type = 0xc; // FAT32 as default (temporal)
 			disk_partitions[disk_partitions_count].size = partition->lba_start - partition->lba_end;
 
 			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
@@ -128,7 +128,7 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 			#ifdef DEBUG
 				if (disk_partitions[disk_partitions_count].flags & (1L << 60))
 					dprintf("partition is read only\n");
-				if (disk_partitions[disk_partitions_count].flags & (1L << 1))
+				if (disk_partitions[disk_partitions_count].flags & (1L << 2))
 					dprintf("partition has the legacy bios bootable bit\n");
 			#endif
 
@@ -157,7 +157,7 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 	}
 	kfree(partitions);
 
-	u64 s = sizeof(struct partition_t) * disk_partitions_count;
+	u64 s = sizeof(struct partition) * disk_partitions_count;
 	drive->partitions.partitions = kmalloc(s);
 	drive->partitions.count = disk_partitions_count;
 	memcpy(drive->partitions.partitions, disk_partitions, s);
@@ -196,7 +196,6 @@ static int load_mbr_parameters(struct kdrive_t *drive) {
 		drive->partitions.count++;
 
 		drive->partitions.partitions[0].size = drive->size_in_sectors;
-		drive->partitions.partitions[0].type = 0xC; // FAT32 temporally
 		drive->partitions.partitions[0].sysname = strdup("mwp0");
 	}
 
@@ -207,7 +206,7 @@ static int load_mbr_parameters(struct kdrive_t *drive) {
 	Loads RAW partitions
 */
 static int load_raw_parameters(struct kdrive_t *drive) {
-	drive->partitions.partitions = kmalloc(sizeof(struct partition_t));
+	drive->partitions.partitions = kmalloc(sizeof(struct partition));
 	drive->partitions.partitions[0].type = 0xE; // FAT32
 	drive->partitions.partitions[0].lba  = 0;
 	drive->partitions.partitions[0].size = drive->size_in_sectors;
@@ -262,6 +261,11 @@ static int load_parameters( struct kdrive_t *drive )
 
 		dprintf("disk has %d partitions in %p\n", drive->partitions.count, drive->partitions.partitions);
 	#endif
+
+	// Now identify the filesystem of every partition
+	for (int i = 0; i< drive->partitions.count; i++)
+		drive->partitions.partitions[i].type = identify_fs_type(drive, &drive->partitions.partitions[i]);
+
 	return retval;
 };
 

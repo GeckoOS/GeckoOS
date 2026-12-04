@@ -8,6 +8,11 @@
 
 #define FILENAME_MAX 256
 
+// Fileystem types
+#define FS_TYPE_NA      0   // Not found / error
+#define FS_TYPE_FAT32   1 // FAT32
+#define FS_TYPE_EXT4    2 // EXT4
+
 // nfoxers - forward declaration to fix -Wvisibility
 struct drive_file_t;
 struct drive_fs_t;
@@ -74,19 +79,19 @@ struct fs_entries_t
 struct drive_fs_t
 {
 	char volume_name[32];
-	
+
 	struct kdrive_t *drive;
-	struct partition_t* partition;
+	struct partition* partition;
 
 	void *userdata1;
 	size_t userdata2;
 	struct drive_dir_t root_dir;
 };
 
-struct drive_fs_t *fs_partition_open( struct kdrive_t *drive, struct partition_t *partition );
-void fs_free_entries( struct fs_entries_t *entries );
+struct drive_fs_t *fs_partition_open( struct kdrive_t *drive, struct partition *partition );
 
 int fsmount(struct kdrive_t* d);
+u32 identify_fs_type(struct kdrive_t* drive, struct partition* partition);
 
 extern struct drive_fs_t* fss[16];
 extern int actual_fs;

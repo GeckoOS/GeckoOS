@@ -640,7 +640,7 @@ static struct fs_entries_t fat32_get_root_entries(struct drive_fs_t *fs)
 }
 
 struct drive_fs_t *fat32_drive_open(struct kdrive_t *drive,
-                                     struct partition_t *partition)
+                                     struct partition *partition)
 {
     FAT32_Volume volume;
     memset(&volume, 0, sizeof(FAT32_Volume));
