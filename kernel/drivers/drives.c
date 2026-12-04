@@ -83,6 +83,7 @@ corrupted:
 static int load_gpt_parameters(struct kdrive_t *drive) {
 	static char sysname[10];
 	struct partition disk_partitions[128];
+	struct partition* partition_pointer;
 	u8 disk_partitions_count = 0;
 
 	struct gpt_partition_header header;
@@ -119,25 +120,27 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 			if (compare128(partition->guid, (u128){0, 0}))
 				continue;
 
-			// TODO: Check partitions array entries CRC32
-			disk_partitions[disk_partitions_count].lba = partition->lba_start;
-			disk_partitions[disk_partitions_count].size = partition->lba_start - partition->lba_end;
+			partition_pointer = &disk_partitions[disk_partitions_count];
 
-			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
-			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 1)) << 1; // Check the Legacy BIOS Bootable bit
+			// TODO: Check partitions array entries CRC32
+			partition_pointer->lba = partition->lba_start;
+			partition_pointer->size = partition->lba_start - partition->lba_end;
+
+			partition_pointer->flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
+			partition_pointer->flags |= (partition->flags & (1L << 1)) << 1; // Check the Legacy BIOS Bootable bit
 			#ifdef DEBUG
-				if (disk_partitions[disk_partitions_count].flags & (1L << 60))
+				if (partition_pointer->flags & (1L << 60))
 					dprintf("partition is read only\n");
-				if (disk_partitions[disk_partitions_count].flags & (1L << 2))
+				if (partition_pointer->flags & (1L << 2))
 					dprintf("partition has the legacy bios bootable bit\n");
 			#endif
 
-			disk_partitions[disk_partitions_count].gpt = kmalloc(sizeof(struct gpt_partition_extra));
-			disk_partitions[disk_partitions_count].gpt->type = partition->type_guid;
-			disk_partitions[disk_partitions_count].gpt->guid = partition->guid;
+			partition_pointer->gpt = kmalloc(sizeof(struct gpt_partition_extra));
+			partition_pointer->gpt->type = partition->type_guid;
+			partition_pointer->gpt->guid = partition->guid;
 			
-			disk_partitions[disk_partitions_count].gpt->name = kmalloc(partition_name_size); // partition->partition_name is UTF16 (we want UTF8)
-			memset(disk_partitions[disk_partitions_count].gpt->name, 0, partition_name_size);
+			partition_pointer->gpt->name = kmalloc(partition_name_size); // partition->partition_name is UTF16 (we want UTF8)
+			memset(partition_pointer->gpt->name, 0, partition_name_size);
 
 			#if 0 // TODO: Convert UTF16 to something that we can fucking read
 				// Gets the partition name
@@ -151,7 +154,7 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 			#endif
 
 			npf_snprintf(sysname, 10, "gp%x", disk_partitions_count);
-			disk_partitions[disk_partitions_count].sysname = strdup(sysname);
+			partition_pointer->sysname = strdup(sysname);
 			disk_partitions_count++;
 		}
 	}
