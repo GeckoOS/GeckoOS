@@ -19,8 +19,7 @@
 
 #define IS_CLUSTER_VALID(x) (x >= 2 && x < FAT32_CLUSTER_BAD)
 
-#define RO_MACRO(fs) if (IS_PARTITION_READ_ONLY(fs->partition) || !IS_PARTITION_FORCE_WRITING(fs->partition)) \
-                        return -ENODEV; // Partition in read only and force writing is disabled
+#define RO_MACRO(fs) if (IS_PARTITION_READ_ONLY(fs->partition) && !IS_PARTITION_FORCE_WRITING(fs->partition)) return -ENODEV; // Partition in read only and force writing is disabled
 
 typedef struct __attribute__((packed)) {
     u8  name[8];

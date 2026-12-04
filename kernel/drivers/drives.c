@@ -124,7 +124,7 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 			disk_partitions[disk_partitions_count].size = partition->lba_start - partition->lba_end;
 
 			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
-			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 1)) >> 1; // Check the Legacy BIOS Bootable bit
+			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 1)) << 1; // Check the Legacy BIOS Bootable bit
 			#ifdef DEBUG
 				if (disk_partitions[disk_partitions_count].flags & (1L << 60))
 					dprintf("partition is read only\n");
@@ -175,10 +175,10 @@ static int load_mbr_parameters(struct kdrive_t *drive) {
 	memcpy(mbr_partitions, drive->sector_buffer + 446, sizeof(mbr_partitions));
 
 	drive->partitions.partitions = kmalloc(sizeof(mbr_partitions));
+	memset(drive->partitions.partitions, 0, sizeof(mbr_partitions));
 
 	for (int i = 0; i < MBR_PARTITIONS_COUNT; i++) {
 		const struct mbr_partition partition = mbr_partitions[i];
-
 		if (!partition.type)
 			continue;
 
@@ -190,6 +190,14 @@ static int load_mbr_parameters(struct kdrive_t *drive) {
 
 		npf_snprintf(sysname, 10, "mp%x", i);
 		drive->partitions.partitions[0].sysname = strdup(sysname);
+	}
+
+	if (drive->partitions.count == 0) { // If the disk dosen't have partitions, use the whole disk as the partition
+		drive->partitions.count++;
+
+		drive->partitions.partitions[0].size = drive->size_in_sectors;
+		drive->partitions.partitions[0].type = 0xC; // FAT32 temporally
+		drive->partitions.partitions[0].sysname = strdup("mwp0");
 	}
 
 	return 0;
