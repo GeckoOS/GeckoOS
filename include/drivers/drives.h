@@ -2,8 +2,11 @@
 #define DRIVES_H
 
 #include <sys/types.h>
-#include <sys/types.h>
 #include <partition/partition.h>
+
+#define DRIVE_SET_ERROR(drive, error) drive->flags |= (error << 1)
+
+#define ERR_CORRUPT_HEADER 1
 
 struct kdrive_t;
 
@@ -26,7 +29,14 @@ struct kdrive_t
 
 	struct drive_fs_t* fs;
 
-	u32 disabled : 1;
+	u32 flags : 10;
+	/*
+		BIT     REASON
+
+		0	    Disabled
+		2 - 9   Error value (0 when no errors)
+	*/
+
 	u8 sector_buffer[512];
 };
 

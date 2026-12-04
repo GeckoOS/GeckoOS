@@ -11,8 +11,6 @@
 #define CRC32_FAST
 #include <drivers/crc32.h>
 
-#define ERR_CORRUPT_HEADER 1
-
 struct kdrive_t* drives[32];
 
 #define IS_MBR(sector) (sector[510] == 0x55 && sector[511] == 0xAA)
@@ -116,6 +114,12 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 			disk_partitions[disk_partitions_count].type = 0xc; // FAT32 as default (temporal)
 			disk_partitions[disk_partitions_count].size = partition->lba_start - partition->lba_end;
 
+			disk_partitions[disk_partitions_count].flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
+			#ifdef DEBUG
+				if (disk_partitions[disk_partitions_count].flags)
+					dprintf("partition is read only\n");
+			#endif
+
 			npf_snprintf(sysname, 10, "gp%x", disk_partitions_count);
 			disk_partitions[disk_partitions_count].sysname = strdup(sysname);
 			disk_partitions_count++;
@@ -194,26 +198,33 @@ raw:
 	return drive->partitions.type = PARTITION_NONE;
 }
 
-static void load_parameters( struct kdrive_t *drive )
+static int load_parameters( struct kdrive_t *drive )
 {
-	dprintf("HERE\n");
+	int retval;
+
 	switch (get_drive_type(drive)) {
 		case PARTITION_GPT:
-			load_gpt_parameters(drive);
+			retval = load_gpt_parameters(drive);
 			break;
 		case PARTITION_MBR:
-			load_mbr_parameters(drive);
+			retval = load_mbr_parameters(drive);
 			break;
 		case PARTITION_NONE:
-			load_raw_parameters(drive);
+			retval = load_raw_parameters(drive);
 			break;
 		default:
 			break;
 	}
 
 	#ifdef DEBUG
+		if (retval != 0) {
+			dprintf("disk reading failed: %d\n", retval);
+			return retval;
+		}
+
 		dprintf("disk has %d partitions in %p\n", drive->partitions.count, drive->partitions.partitions);
 	#endif
+	return retval;
 };
 
 void register_kdrive(struct kdrive_t* drive) {
@@ -222,11 +233,13 @@ void register_kdrive(struct kdrive_t* drive) {
     #endif
 
 	int i;
-	for ( i = 0; i < 32; i++ ) {
+	for (i = 0; i < 32; i++) {
 		if (drives[i]) continue;
-		load_parameters(drive);
+
 		drives[i] = drive;
 		npf_snprintf(drive->sysname, sizeof(drive->sysname), "gkd%d", i); // gkd = geckos drive
+
+		DRIVE_SET_ERROR(drives[i], -load_parameters(drive));
 
 		break;
 	}

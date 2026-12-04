@@ -9,6 +9,15 @@ struct partition_t
 	u8 type;
 	u64 lba;
 	u64 size;
+
+	u8 flags;
+	/*
+		BIT      REASON
+
+		0		 Read Only
+		1		 Bootable
+		And the rest are unused
+	*/
 };
 
 enum partition_type_t

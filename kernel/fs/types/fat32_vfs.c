@@ -20,8 +20,6 @@ int fat32_vfs_create(struct vfs_inode* inode, const char* name)
 int fat32_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer) {
     struct fs_entries_t entries = fat32_get_dir_entries(inode->fs->reserved, inode->ino);
 
-    // printf("wanted %s\n", name);
-
     for (int i = 0; i < entries.count; i++) {
         if (strcasecmp(name, entries.entries[i].file.name) != 0) continue;
 
