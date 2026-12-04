@@ -1,11 +1,11 @@
-#include "drivers/apic/ioapic.h"
-#include "drivers/acpi/acpi-driver.h"
-#include "drivers/apic/lapic.h"
-#include "drivers/vga.h"
-#include "mem/paging.h"
-#include "terminal/terminal.h"
-#include "terminal/printf.h"
-#include "sys/types.h"
+#include <drivers/apic/ioapic.h>
+#include <drivers/acpi/acpi-driver.h>
+#include <drivers/apic/lapic.h>
+#include <drivers/vga.h>
+#include <mem/paging.h>
+#include <terminal/terminal.h>
+#include <terminal/printf.h>
+#include <sys/types.h>
 
 //the modified virtual adress by virtual mapping
 volatile u32 *ioapic;

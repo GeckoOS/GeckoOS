@@ -1,7 +1,7 @@
 #pragma once
 
-#include "arch/x86_64/isr.h"
-#include "sys/types.h"
+#include <arch/x86_64/isr.h>
+#include <sys/types.h>
 
 struct acpi_rsdp_v1 {
     char signature[8];

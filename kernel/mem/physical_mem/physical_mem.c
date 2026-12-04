@@ -1,13 +1,13 @@
 /*
  * Uses a flat bitmap over 4 KB blocks. Addresses are 64-bit.
  */
-#include "boot/multiboot2.h"
-#include "drivers/vga.h"
+#include <boot/multiboot2.h>
+#include <drivers/vga.h>
 #include <gk/io.h>
 #include <sys/std.h>
 #include <mem/physical_mem.h>
 #include <stddef.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/printf.h>
 
 #define BLOCK_SIZE      4096ULL

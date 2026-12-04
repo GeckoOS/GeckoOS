@@ -1,7 +1,7 @@
 #pragma once
 
-#include "drivers/pci.h"
-#include "sys/types.h"
+#include <drivers/pci.h>
+#include <sys/types.h>
 #include <stdbool.h>
 
 #define UHCICONTROLLER 1

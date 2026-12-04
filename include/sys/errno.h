@@ -29,7 +29,7 @@
 #define EHWPOISON    133
 
 #ifdef DEBUG
-    #include "terminal/printf.h"
+    #include <terminal/printf.h>
 
     static const char* serrnos[] = {
         [2]  = "No such file or directory",

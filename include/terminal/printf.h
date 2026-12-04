@@ -9,7 +9,7 @@
 #define NANOPRINTF_USE_BINARY_FORMAT_SPECIFIERS      1
 #define NANOPRINTF_USE_WRITEBACK_FORMAT_SPECIFIERS   0
 
-#include "terminal/npf.h"
+#include <terminal/npf.h>
 
 int printf(const char *fmt, ...);
 int snprintf(char *buf, size_t siz, const char *fmt, ...);
@@ -30,3 +30,5 @@ int debug_printf(const char* function_name, const char *fmt, ...);
 #define pretty_printf(...) {printc((char*)__FUNCTION__, VGA_COLOR_WHITE); printc((char*)": ", VGA_COLOR_WHITE); printf(__VA_ARGS__);}
 
 #endif
+
+char* get_guid_text(u128 guid);

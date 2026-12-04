@@ -1,6 +1,6 @@
 #pragma once
-#include "boot/multiboot2.h"
-#include "sys/types.h"
+#include <boot/multiboot2.h>
+#include <sys/types.h>
 
 #define AP_TRAMPOLINE_ADDR 0x8000
 #define AP_TRAMPOLINE_SIZE 0x1000

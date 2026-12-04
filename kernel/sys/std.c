@@ -1,5 +1,5 @@
-#include "mem/mmu.h"
-#include "sys/types.h"
+#include <mem/mmu.h>
+#include <sys/types.h>
 
 void *memcpy(void *dest, const void *src, unsigned long n) {
     unsigned char *d = dest;

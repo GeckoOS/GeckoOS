@@ -1,7 +1,7 @@
 #pragma once
-#include "arch/x86_64/isr.h"
+#include <arch/x86_64/isr.h>
 #include <stdbool.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 //The numbers, Mason what do they mean?
 #define LAPIC_REG_ID        0x020 // Local APIC ID

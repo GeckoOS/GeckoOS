@@ -1,6 +1,6 @@
 #pragma once
-#include "arch/x86_64/isr.h"
-#include "sys/types.h"
+#include <arch/x86_64/isr.h>
+#include <sys/types.h>
 #include <stdbool.h>
 
 #define PAGE_SIZE        4096ULL
@@ -47,4 +47,5 @@ u64      mmio_map(u64 phys, u64 size);
 int mmio_unmap(u64 virt, u64 size);
 void page_fault(registers_t* regs);
 page_table_t *alloc_table(void);
-// u64 mmio_map1(u64 phys, u64 virt, u64 flags, u64 size);
+
+#define DO_PAGE_FAULT() (*((u8*)0xA00000000) = 0)

@@ -2,7 +2,7 @@
 #include <net/ip.h>
 #include <net/net.h>
 #include <sys/std.h>
-#include "terminal/printf.h"
+#include <terminal/printf.h>
 
 static volatile int reply_received = 0;
 

@@ -1,11 +1,11 @@
-#include "drivers/drives.h"
-#include "drivers/pit.h"
-#include "mem/mmu.h"
+#include <drivers/drives.h>
+#include <drivers/pit.h>
+#include <mem/mmu.h>
 #include <gk/io.h>
-#include "drivers/ide.h"
-#include "sys/types.h"
-#include "terminal/printf.h"
-#include "sys/std.h"
+#include <drivers/ide.h>
+#include <sys/types.h>
+#include <terminal/printf.h>
+#include <sys/std.h>
 
 static u8 ide_buf[2048];
 volatile unsigned static char ide_irq_invoked = 0;

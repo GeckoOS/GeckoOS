@@ -1,6 +1,6 @@
 #pragma once
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 #define PITHZ 1000
 

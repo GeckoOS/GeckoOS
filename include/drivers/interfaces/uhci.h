@@ -1,10 +1,10 @@
 #pragma once
 //driver for usb devices
 
-#include "drivers/pci.h"
-#include "drivers/usb.h"
+#include <drivers/pci.h>
+#include <drivers/usb.h>
 #include <stdbool.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 #define USBCMD  0x00 // USB Command
 #define USBSTS  0x02 // USB Status

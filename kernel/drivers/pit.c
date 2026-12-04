@@ -1,13 +1,16 @@
-#include "drivers/pit.h"
+#include <drivers/pit.h>
 #include <gk/io.h>
 #include <arch/x86_64/irq.h>
-#include "sys/types.h"
+#include <scheduler/process.h>
+#include <sys/types.h>
 #include <terminal/printf.h>
 
 volatile u64 pit_timer;
 
 static void timer_irq(registers_t* _) {
     pit_timer++;
+
+    switch_task();
 }
 
 void start_pit_timer(u32 frequency) {

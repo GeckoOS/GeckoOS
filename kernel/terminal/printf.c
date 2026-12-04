@@ -2,11 +2,11 @@
 #include <drivers/pit.h>
 #include <drivers/serial.h>
 #define NANOPRINTF_IMPLEMENTATION
-#include "drivers/vga.h"
-#include "sys/types.h"
-#include "terminal/printf.h"
-#include "terminal/terminal.h"
-#include "stdarg.h"
+#include <drivers/vga.h>
+#include <sys/types.h>
+#include <terminal/printf.h>
+#include <terminal/terminal.h>
+#include <stdarg.h>
 
 
 u8 printf_color = VGA_COLOR_WHITE;
@@ -55,4 +55,18 @@ int snprintf(char *restrict buf, size_t siz, const char *restrict fmt, ...) {
     int r = npf_vsnprintf(buf, siz, fmt, a);
     va_end(a);
     return r;
+}
+
+char* get_guid_text(u128 guid) {
+    static char buffer[40];
+
+    snprintf(buffer, 39, "%08llX-%04llX-%04llX-%04llX-%012llX",
+        (u64)((guid.high >> 32) & 0xFFFFFFFF),
+        (u64)((guid.high >> 16) & 0xFFFF),
+        (u64)(guid.high & 0xFFFF),
+        (u64)((guid.low >> 48) & 0xFFFF),
+        (u64)(guid.low & 0xFFFFFFFFFFFF)
+    );
+
+    return buffer;
 }

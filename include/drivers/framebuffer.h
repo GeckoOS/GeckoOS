@@ -1,7 +1,7 @@
 #ifndef FRAMEBUFFER_H
 #define FRAMEBUFFER_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 void fb_init(u64 addr, u32 width, u32 height, u32 pitch, u8 bpp);
 void fb_draw_pixel(u32 x, u32 y, u32 color);

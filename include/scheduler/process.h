@@ -1,7 +1,7 @@
 #pragma once
 #include <arch/x86_64/isr.h>
 #include <mem/paging.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 typedef enum {
     INVALID,

@@ -1,13 +1,13 @@
-#include "drivers/apic/lapic.h"
-#include "drivers/drives.h"
-#include "drivers/hid/keyboard.h"
-#include "drivers/hid/keyboard_scancode.h"
-#include "drivers/input.h"
-#include "drivers/pit.h"
-#include "drivers/usb.h"
-#include "fs/vfs.h"
-#include "scheduler/process.h"
-#include "sys/errno.h"
+#include <drivers/apic/lapic.h>
+#include <drivers/drives.h>
+#include <drivers/hid/keyboard.h>
+#include <drivers/hid/keyboard_scancode.h>
+#include <drivers/input.h>
+#include <drivers/pit.h>
+#include <drivers/usb.h>
+#include <fs/vfs.h>
+#include <scheduler/process.h>
+#include <sys/errno.h>
 #include <commands.h>
 #include <colors.h>
 #include <drivers/ps2keyboard.h>
@@ -19,7 +19,7 @@
 #include <sys/std.h>
 #include <fs/fs.h>
 #include <fs/types/fat32.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <drivers/pci.h>
 #include <stdbool.h>
 #include <net/net.h>
@@ -265,7 +265,13 @@ static void cmd_fsmount(u8 color) {
     printc("\n", color);
     for (int i = 1; i < 6; i++) {
         printf("Trying drive %d", i);
-        if (fsmount(i)) break;
+
+        struct kdrive_t* drive = get_kdrive(i);
+        if (!drive) {
+            printf("Drive %d dosen't exists\n", i);
+            return;
+        }
+        if (fsmount(drive)) break;
     }
 }
 
@@ -479,12 +485,10 @@ static void cmd_mkdir(u8 color) {
     printc("\n", color);
 
     int result = vfs_mkdir_path((char*)dname);
-    if (result == 1) {
-        printc("Directory created: ", color);
-        printc((char*)dname, color);
-        printc("\n", color);
-    } else {
-        printc("Failed to create directory.\n", VGA_COLOR_RED);
+    
+    if (result != 0) {
+        printf("Failed to create directory\n");
+        if (result == -ENODEV) printf("Partition may be in read only\n");
     }
 }
 
@@ -531,12 +535,13 @@ static void cmd_uptime(u8 color) {
 }
 
 static void cmd_meminfo(u8 color) {
-    extern struct multiboot2_mmap_entry max_mem_used;
+    const u64 base = (u64)get_heap_addr() + 0x100000;
+    const u64 length = get_heap_length();
 
     printc("\nMemory:\n", color);
-    printf("  Heap base : %llx\n", max_mem_used.base_addr + 0x100000);
-    printf("  Heap end  : %llx (%lluMb window)\n", (max_mem_used.base_addr + 0x100000) + max_mem_used.length, max_mem_used.length / 1048576);
-    printf("  Memory size  : %lluMb\n", max_mem_used.length / 1048576);
+    printf("  Heap base : %llx\n", base);
+    printf("  Heap end  : %llx (%lluMb window)\n", base + length, length / 1048576);
+    printf("  Memory size  : %lluMb\n", length / 1048576);
     printc("\n", color);
 }
 

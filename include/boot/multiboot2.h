@@ -1,5 +1,5 @@
 #pragma once
-#include "sys/types.h"
+#include <sys/types.h>
 
 
 /** Written into the Multiboot2 header embedded in the kernel image. */

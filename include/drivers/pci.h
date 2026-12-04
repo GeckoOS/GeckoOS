@@ -1,7 +1,7 @@
 #ifndef PCI_H
 #define PCI_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 #define PCI_DEV(devfn) ((devfn) >> 3)
 #define PCI_FN(devfn)  ((devfn) & 7)

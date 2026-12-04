@@ -1,40 +1,28 @@
-#include "boot/multiboot2.h"
-#include "drivers/acpi/acpi-driver.h"
-#include "drivers/apic/lapic.h"
-#include "drivers/ps2.h"
-#include "arch/x86_64/isr.h"
+#include <drivers/acpi/acpi-driver.h>
+#include <drivers/apic/lapic.h>
+#include <drivers/ps2.h>
 #include <drivers/pit.h>
-#include "mem/mmu.h"
+#include <mem/mmu.h>
 #include <colors.h>
 #include <commands.h>
 #include <drivers/apic/ioapic.h>
-#include <drivers/drives.h>
-#include <drivers/pci.h>
-#include <drivers/serial.h>
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/irq.h>
-#include <drivers/vga.h>
-#include <layouts/kb_layouts.h>
 #include <mem/paging.h>
 #include <mem/physical_mem.h>
 #include <net/arp.h>
 #include <net/net.h>
-#include "scheduler/process.h"
-#include "sys/types.h"
-#include "terminal/printf.h"
 #include <terminal/terminal.h>
-#include <fs/fs.h>
-#include <drivers/hid/keyboard.h>
-#include <fs/vfs.h>
+#include <drivers/pci.h>
 #include <fs/types/devfs.h>
 #include <sys/errno.h>
 #ifdef DEBUG
 #   ifdef ACPI_ENABLED
-#       include "drivers/acpi/acpi.h"
+#       include <drivers/acpi/acpi.h>
 #   endif
 #endif
 #ifdef SERIAL_ENABLED
-#   include "drivers/serial.h"
+#   include <drivers/serial.h>
 #endif
 
 #define GECKO_VERSION "26.03"
@@ -48,7 +36,6 @@ void kmain();
     extern struct multiboot2_tag_bootloader_name* bootloader_info;
 #endif
 
-extern struct multiboot2_mmap_entry max_mem_used;
 bool has_apic;
 
 typedef void (*driver_init)();
@@ -61,13 +48,15 @@ driver_init drivers[] = {
     keyboard_install
 };
 
+extern u64 _data_start;
+
 __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     #ifdef SERIAL_ENABLED
         serial_init();
     #endif
 
     initialize_memory_manager_from_mbi(mbi);
-    kalloc_init(max_mem_used.base_addr + 0x100000, max_mem_used.length);
+    kalloc_init((u64)get_heap_addr() + 0x100000, get_heap_length());
 
     if (!vmm_init()) {
         printc("Vmm_init failed -- halting\n", VGA_COLOR_RED);
@@ -81,7 +70,7 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     irq_install();
 
     if (has_apic) {
-        sti();
+        cli();
         if (lapic_init())
             printf("Setting up LAPIC failed.");
         
@@ -126,24 +115,18 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     kmain();
 }
 
-void anotherthing() {
-    const char text[] = "this is another thing?";
-    for (;;) {
-        // dprint_regs();
-    }
-}
-
-extern u64 _data_start;
-
 void kmain() {
     int i;
+
+    struct kdrive_t* drive;
     for (i = 0; i < 32; i++) { // Note: Hardcode size
-        if (!get_kdrive(i)) continue;
-        fsmount(i);
+        if (!(drive = get_kdrive(i))) continue;
+        fsmount(drive);
     }
 
     if (!fss[actual_fs]) {
-        printf("There is no filesystem available, Exploding...\n");
+        printf("There is no filesystem available\n");
+        goto loop;
     }
 
     // Adds the first drive partition's filesystem to the virtual filesystems array
@@ -160,13 +143,10 @@ void kmain() {
     vfs_mkdir_path("/dev");
     vfs_mount("/dev", get_vfs_(1));
 
+loop:
     #ifdef DEBUG
         dprintf("booted up\n");
     #endif
-
-    // create_process(anotherthing, (u64)anotherthing, &_data_start, (u64)&_data_start);
-
-    // printf("MAIN\n");
 
     while (1) {
         printc("gecko> ", PROMPT_COLOR);
