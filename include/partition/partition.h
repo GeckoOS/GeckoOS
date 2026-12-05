@@ -9,7 +9,7 @@
 struct partition
 {
 	char* sysname;
-	u32 type;
+	struct filesystem_type* fs_type;
 	u64 lba;
 	u64 size;
 

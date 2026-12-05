@@ -64,6 +64,8 @@ struct vfs_filesystem {
     char name[64];
     struct vfs_inode* root;
     void* reserved;
+
+    u32 disabled : 1;
 };
 
 struct vfs_file {
@@ -83,8 +85,8 @@ struct vfs_inode* vfs_inode_create(struct vfs_filesystem* fs, u64 ino);
 int vfs_add_fs(struct drive_fs_t* fs);
 int vfs_add_vfs(struct vfs_filesystem* vfs);
 
-void vfs_fat32_init();
-void vfs_devfs_init();
+int vfs_fat32_init();
+int vfs_devfs_init();
 
 int vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer);
 int vfs_lookup_path(const char* path, struct vfs_inode** buffer);

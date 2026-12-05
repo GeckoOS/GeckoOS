@@ -266,7 +266,7 @@ static void cmd_fsmount(u8 color) {
     for (int i = 1; i < 6; i++) {
         printf("Trying drive %d", i);
 
-        struct kdrive_t* drive = get_kdrive(i);
+        struct kdrive* drive = get_kdrive(i);
         if (!drive) {
             printf("Drive %d dosen't exists\n", i);
             return;

@@ -8,12 +8,12 @@
 
 #define ERR_CORRUPT_HEADER 1
 
-struct kdrive_t;
+struct kdrive;
 
-typedef ssize_t (*kdrive_read_sectors)(struct kdrive_t *drive, u64 lba, size_t count, u8 *buf);
-typedef ssize_t (*kdrive_write_sectors)(struct kdrive_t *drive, u64 lba, size_t count, const u8 *buf);
+typedef ssize_t (*kdrive_read_sectors)(struct kdrive *drive, u64 lba, size_t count, u8 *buf);
+typedef ssize_t (*kdrive_write_sectors)(struct kdrive *drive, u64 lba, size_t count, const u8 *buf);
 
-struct kdrive_t
+struct kdrive
 {
 	char name[64];
 	char sysname[16];
@@ -40,7 +40,7 @@ struct kdrive_t
 	u8 sector_buffer[512];
 };
 
-void register_kdrive( struct kdrive_t* drive );
-struct kdrive_t *get_kdrive( int i );
+void register_kdrive( struct kdrive* drive );
+struct kdrive *get_kdrive( int i );
 
 #endif

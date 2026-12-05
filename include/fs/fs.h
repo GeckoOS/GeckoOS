@@ -80,18 +80,26 @@ struct drive_fs_t
 {
 	char volume_name[32];
 
-	struct kdrive_t *drive;
+	struct kdrive *drive;
 	struct partition* partition;
 
 	void *userdata1;
 	size_t userdata2;
 	struct drive_dir_t root_dir;
+
+	u32 fs_type;
+	u32 vfs_ops;
 };
 
-struct drive_fs_t *fs_partition_open( struct kdrive_t *drive, struct partition *partition );
+struct filesystem_type {
+	struct drive_fs_t* (*driver)(struct kdrive* drive, struct partition* partition);
+	u32 type;
+};
 
-int fsmount(struct kdrive_t* d);
-u32 identify_fs_type(struct kdrive_t* drive, struct partition* partition);
+struct drive_fs_t *fs_partition_open( struct kdrive *drive, struct partition *partition );
+
+int fsmount(struct kdrive* d);
+struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition* partition);
 
 extern struct drive_fs_t* fss[16];
 extern int actual_fs;

@@ -15,26 +15,36 @@ struct vfs_filesystem* vfs[16];
 struct vfs_filesystem* root_vfs;
 static struct vfs_inode* vfs_cache;
 
-void vfs_fat32_init() {
-    if (vfs_ops[VFS_OPS_FAT32]) return;
+char tmp[PATH_MAX];
+
+int vfs_fat32_init() {
+    if (vfs_ops[VFS_OPS_FAT32]) return 0;
 
     struct vfs_inode_ops* ops = (vfs_ops[VFS_OPS_FAT32] = kmalloc(sizeof(struct vfs_inode_ops)));
+    if (!ops) return -ENOMEM;
+
     ops->read = fat32_vfs_read_file;
     ops->lookup = fat32_vfs_lookup;
     ops->write = fat32_vfs_write_file;
     ops->mkdir = fat32_vfs_mkdir;
     ops->create = fat32_vfs_create;
     ops->opendir = fat32_vfs_opendir;
+
+    return 0;
 }
-void vfs_devfs_init() {
-    if (vfs_ops[VFS_OPS_DEVFS]) return;
+int vfs_devfs_init() {
+    if (vfs_ops[VFS_OPS_DEVFS]) return 0;
 
     struct vfs_inode_ops* ops = (vfs_ops[VFS_OPS_DEVFS] = kmalloc(sizeof(struct vfs_inode_ops)));
+    if (!ops) return -ENOMEM;
+
     ops->read = devfs_vfs_read;
     ops->lookup = devfs_vfs_lookup;
     ops->write = devfs_vfs_write;
     ops->mkdir = devfs_vfs_mkdir;
     ops->create = devfs_vfs_create;
+
+    return 0;
 }
 
 struct vfs_inode* vfs_inode_find(struct vfs_filesystem* fs, u64 ino) {
@@ -80,7 +90,7 @@ int vfs_add_fs(struct drive_fs_t* fs) {
 
     filesystem->root->fs = filesystem;
     filesystem->root->mode = VFS_DIR;
-    filesystem->root->ops = vfs_ops[VFS_OPS_FAT32]; // TODO: add support for more filesystems
+    filesystem->root->ops = vfs_ops[fs->vfs_ops];
     filesystem->root->ino = fs->root_dir.userdata2;
     filesystem->reserved = fs;
 

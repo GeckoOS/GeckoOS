@@ -153,9 +153,9 @@ u8 ide_match_error(u32 drive, u8 err) {
     return err;
 }
 
-static long ide_drives_read(struct kdrive_t* drive, u64 lba, size_t count, u8* buffer)
+static long ide_drives_read(struct kdrive* drive, u64 lba, size_t count, u8* buffer)
     { return ide_ata_access(ATA_READ, drive->userdata1, lba, count, 0, (u32)(size_t)buffer); }
-static long ide_drives_write(struct kdrive_t* drive, u64 lba, size_t count, const u8* buffer)
+static long ide_drives_write(struct kdrive* drive, u64 lba, size_t count, const u8* buffer)
     { return ide_ata_access(ATA_WRITE, drive->userdata1, lba, count, 0, (u32)(size_t)buffer); }
 
 void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
@@ -234,7 +234,7 @@ void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
 
     for (i = 0; i < 4; i++)
         if (ide_devices[i].Reserved) {
-            struct kdrive_t* drive = kmalloc(sizeof(struct kdrive_t));
+            struct kdrive* drive = kmalloc(sizeof(struct kdrive));
             memset(drive, 0, sizeof(*drive));
 
             if (ide_devices[i].Size) {

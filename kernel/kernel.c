@@ -118,7 +118,7 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
 void kmain() {
     int i;
 
-    struct kdrive_t* drive;
+    struct kdrive* drive;
     for (i = 0; i < 32; i++) { // Note: Hardcode size
         if (!(drive = get_kdrive(i))) continue;
         fsmount(drive);

@@ -18,9 +18,13 @@ int actual_fs = 0;
 #define EXT4_SIGNATURE1    0x53
 #define EXT4_SIGNATURE2    0xEF
 
-u32 identify_fs_type(struct kdrive_t* drive, struct partition* partition) {
+struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition* partition) {
     const u64 lba = partition->lba;
     u8 sector_buffer[512 * 3];
+
+    struct filesystem_type* ret = kmalloc(sizeof(struct filesystem_type));
+    ret->type = FS_TYPE_NA;
+    ret->driver = NULL;
 
     #ifdef CAUTIOUS
         // Check if that partition is in the drive's partitions
@@ -28,49 +32,72 @@ u32 identify_fs_type(struct kdrive_t* drive, struct partition* partition) {
             if (&drive->partitions.partitions[i] == partition)
                 goto identify;
         
-        return FS_TYPE_NA;
+        return ret;
 identify:
     #endif
 
-    drive->read(drive, lba, 3, sector_buffer);
+    drive->read(drive, lba, 2, sector_buffer);
 
-    if (sector_buffer[FAT32_SIGNATURE_POS] == FAT32_SIGNATURE1 && sector_buffer[FAT32_SIGNATURE_POS + 1] == FAT32_SIGNATURE2)
-        return FS_TYPE_FAT32;
-    if (sector_buffer[EXT4_SIGNATURE_POS] == EXT4_SIGNATURE1 && sector_buffer[EXT4_SIGNATURE_POS + 1] == EXT4_SIGNATURE2)
-        return FS_TYPE_EXT4;
+    if (sector_buffer[FAT32_SIGNATURE_POS] == FAT32_SIGNATURE1 && sector_buffer[FAT32_SIGNATURE_POS + 1] == FAT32_SIGNATURE2) {
+        vfs_fat32_init();
+        ret->type = FS_TYPE_FAT32;
+        ret->driver = fat32_drive_open;
+    }
+    if (sector_buffer[EXT4_SIGNATURE_POS] == EXT4_SIGNATURE1 && sector_buffer[EXT4_SIGNATURE_POS + 1] == EXT4_SIGNATURE2) {
+        ret->type = FS_TYPE_EXT4;
+        // No driver associated with ext4 for now
+    }
 
-    return FS_TYPE_NA;
+    return ret;
 }
 
-struct drive_fs_t *fs_partition_open(struct kdrive_t *drive, struct partition *partition)
+struct drive_fs_t *fs_partition_open(struct kdrive *drive, struct partition *partition)
 {
-    if (!partition) return NULL;
+    if (!partition->fs_type) {
+        #ifdef DEBUG
+            dprintf("invalid partition\n");
+        #endif
+        return NULL;
+    }
 
-	switch (partition->type) {
-        case FS_TYPE_FAT32:
-            vfs_fat32_init();
-            return fat32_drive_open(drive, partition);
-        default:
-            #ifdef DEBUG
-                dprintf("unsupported filesystem: %d\n", partition->type);
-            #endif
-            break;
-	}
+    if (!partition->fs_type->driver) {
+        printf("There is no driver associated with this filesystem (filesystem not supported)\n");
+        #ifdef DEBUG
+            dprintf("unsupported filesystem: %d\n", partition->fs_type->type);
+        #endif
 
-	return 0;
+        return NULL;
+    }
+    if (!partition->fs_type->type) {
+        printf("There is no filesystem in this partition\n");
+        return NULL;
+    }
+
+    struct drive_fs_t* ret = partition->fs_type->driver(drive, partition);
+    ret->fs_type = partition->fs_type->type;
+    ret->vfs_ops = ret->fs_type - 1;
+
+	return ret;
 }
 
 
 
-int fsmount(struct kdrive_t* d) {
-    int i = 0;
-    while (i < 16) {
-        if (fss[i++]) continue;
+int fsmount(struct kdrive* d) {
+    int x = 0;
+    while (x < 16) {
+        if (fss[x++]) continue;
         break;
     }
 
-    d->fs = fss[i] = fs_partition_open(d, &d->partitions.partitions[0]);
-    if (!fss[i]) {
+    for (int i = 0; i < d->partitions.count; i++) {
+        if (IS_PARTITION_READ_ONLY((&d->partitions.partitions[i])) && IS_PARTITION_FORCE_WRITING((&d->partitions.partitions[i])))
+            continue;
+
+        d->fs = fss[x] = fs_partition_open(d, &d->partitions.partitions[i]);
+        if (d->fs) break;
+    }
+
+    if (!fss[x]) {
         set_printf_color(VGA_COLOR_RED);
             printf("Filesystem mount failed. %s is an invalid FAT32 drive\n", d->sysname);
         set_printf_color(VGA_COLOR_WHITE);
@@ -78,9 +105,10 @@ int fsmount(struct kdrive_t* d) {
         kfree(d->partitions.partitions);
         return -1;
     }
+
     printf("Filesystem mounted successfully with %s:%s.\n\n", d->sysname, d->partitions.partitions->sysname ? d->partitions.partitions->sysname : "N/A");
-    memcpy(fss[i]->volume_name, d->sysname, sizeof(d->sysname));
-    actual_fs = i;
+    memcpy(fss[x]->volume_name, d->sysname, sizeof(d->sysname));
+    actual_fs = x;
 
     return 0;
 }

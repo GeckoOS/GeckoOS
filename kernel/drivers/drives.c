@@ -19,7 +19,7 @@
 	its partitions
 */
 
-struct kdrive_t* drives[32];
+struct kdrive* drives[32];
 
 #define IS_MBR(sector) (sector[510] == 0x55 && sector[511] == 0xAA)
 #define IS_GPT(header) (header.signature == 0x5452415020494645ULL)
@@ -35,7 +35,7 @@ static int check_gpt_crc32(struct gpt_partition_header* header) {
 	return ret == crc;
 }
 
-static int get_gpt_header(struct kdrive_t *drive, struct gpt_partition_header* gpt_header) {
+static int get_gpt_header(struct kdrive *drive, struct gpt_partition_header* gpt_header) {
 repeat: // If the CRC32 check failed or the header size isn't right, try again with the backup header
 	// drive->sector_buffer still holds the GPT header
 	memcpy(gpt_header, drive->sector_buffer, sizeof(struct gpt_partition_header));
@@ -80,7 +80,7 @@ corrupted:
 /*
 	Loads GPT partitions
 */
-static int load_gpt_parameters(struct kdrive_t *drive) {
+static int load_gpt_parameters(struct kdrive *drive) {
 	static char sysname[10];
 	struct partition disk_partitions[128];
 	struct partition* partition_pointer;
@@ -171,7 +171,7 @@ static int load_gpt_parameters(struct kdrive_t *drive) {
 /*
 	Loads MBR partitions
 */
-static int load_mbr_parameters(struct kdrive_t *drive) {
+static int load_mbr_parameters(struct kdrive *drive) {
 	static char sysname[10];
 	mbr_t mbr_partitions;
 
@@ -187,9 +187,8 @@ static int load_mbr_parameters(struct kdrive_t *drive) {
 
 		drive->partitions.count++;
 
-		drive->partitions.partitions[0].lba = mbr_partitions->lba;
-		drive->partitions.partitions[0].size = mbr_partitions->size;
-		drive->partitions.partitions[0].type = mbr_partitions->type;
+		drive->partitions.partitions[i].lba = mbr_partitions->lba;
+		drive->partitions.partitions[i].size = mbr_partitions->size;
 
 		npf_snprintf(sysname, 10, "mp%x", i);
 		drive->partitions.partitions[0].sysname = strdup(sysname);
@@ -208,16 +207,15 @@ static int load_mbr_parameters(struct kdrive_t *drive) {
 /*
 	Loads RAW partitions
 */
-static int load_raw_parameters(struct kdrive_t *drive) {
+static int load_raw_parameters(struct kdrive *drive) {
 	drive->partitions.partitions = kmalloc(sizeof(struct partition));
-	drive->partitions.partitions[0].type = 0xE; // FAT32
 	drive->partitions.partitions[0].lba  = 0;
 	drive->partitions.partitions[0].size = drive->size_in_sectors;
 
 	return 0;
 }
 
-static enum partition_type_t get_drive_type(struct kdrive_t *drive) {
+static enum partition_type_t get_drive_type(struct kdrive *drive) {
 	struct gpt_partition_header gpt_header;
 
 	drive->partitions.count = 0;
@@ -238,7 +236,7 @@ raw:
 	return drive->partitions.type = PARTITION_NONE;
 }
 
-static int load_parameters( struct kdrive_t *drive )
+static int load_parameters( struct kdrive *drive )
 {
 	int retval;
 
@@ -262,17 +260,17 @@ static int load_parameters( struct kdrive_t *drive )
 			return retval;
 		}
 
-		dprintf("disk has %d partitions in %p\n", drive->partitions.count, drive->partitions.partitions);
+		dprintf("disk has %d partitions\n", drive->partitions.count);
 	#endif
 
 	// Now identify the filesystem of every partition
 	for (int i = 0; i< drive->partitions.count; i++)
-		drive->partitions.partitions[i].type = identify_fs_type(drive, &drive->partitions.partitions[i]);
+		drive->partitions.partitions[i].fs_type = identify_fs_type(drive, &drive->partitions.partitions[i]);
 
 	return retval;
 };
 
-void register_kdrive(struct kdrive_t* drive) {
+void register_kdrive(struct kdrive* drive) {
     #ifdef DEBUG
         dprintf("a new drive has been added; {name: \"%s\"}\n", drive->name);
     #endif
@@ -290,5 +288,5 @@ void register_kdrive(struct kdrive_t* drive) {
 	}
 }
 
-struct kdrive_t *get_kdrive( int i )
+struct kdrive *get_kdrive( int i )
 	{ return drives[i]; }
