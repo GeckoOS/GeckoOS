@@ -120,6 +120,7 @@ static int count_rh_ports(struct uhci_hcd* hcd) {
 
 int uhci_start(struct hcd* hcd) {
     struct uhci_hcd* uhci = (struct uhci_hcd*)hcd;
+    if (!uhci) return -1; // uhci_create failed
 
     uhci_generic_reset_hc(uhci);
     configure_hc(uhci);
@@ -137,13 +138,22 @@ int uhci_start(struct hcd* hcd) {
 }
 
 struct hcd* uhci_create(struct pci_dev* dev) {
-    struct uhci_hcd* uhci = memset(kmalloc(sizeof(struct uhci_hcd)), 0, sizeof(struct uhci_hcd)); // TODO: Add out of memory
+    struct uhci_hcd* uhci = kmalloc(sizeof(struct uhci_hcd));
+    if (!uhci) return NULL;
+    memset(uhci, 0, sizeof(struct uhci_hcd));
 
     uhci->dev = dev;
     uhci->io_port = dev->get_base_memory(dev, 4) & ~0xF;
 
     // Someday we will have proper DMA functions...
-    uhci->frame_list_dma = (void*)ALIGN((u64)kmalloc(ALIGN(1024 * sizeof(u32), 4096)), 4096);
+    // The frame list must be page aligned: rounding a 4 KiB kmalloc pointer up to 4 KiB wrote
+    // past the end of the allocation, so take a whole (identity mapped) page instead
+    uhci->frame_list_dma = allocate_blocks(1);
+    if (uhci->frame_list_dma) {
+        // Every entry starts as "terminate" (bit 0); zeroed entries point the HC at address 0
+        for (int i = 0; i < 1024; i++)
+            ((u32*)uhci->frame_list_dma)[i] = 1;
+    }
     uhci->td_pool = (void*)ALIGN((u64)kmalloc(ALIGN(16 * sizeof(struct uhci_td), 16)), 16);
     uhci->qh_pool = (void*)ALIGN((u64)kmalloc(ALIGN(16 * sizeof(struct uhci_qh), 16)), 16);
 

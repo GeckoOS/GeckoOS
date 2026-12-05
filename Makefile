@@ -46,12 +46,15 @@ grub-iso: kernel.elf
 	grub-mkrescue -o gecko.iso $(ISODIR) --locale-directory=/usr/share/locale
 	@echo "gecko.iso built. Boot with:  make run-grub"
 
+run-grub: grub-iso # Advertised by grub-iso and listed in .PHONY, but it didn't exist
+	qemu-system-x86_64 -cdrom gecko.iso -boot order=d -serial stdio
+
 fat32.img:
 	dd if=/dev/zero of=fat32.img bs=1M count=32
 	mkfs.fat -F 32 -n "GECKOOS" fat32.img
 	@echo "fat32.img created."
 
-run-fat32: gecko.iso # fat32.img
+run-fat32: grub-iso # fat32.img (gecko.iso has no file rule)
 	qemu-system-x86_64 \
 	  -cdrom gecko.iso \
 	  -drive format=raw,file=fat32.img \

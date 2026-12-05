@@ -30,18 +30,19 @@
 #define USBPORT_SUSPEND_BITS 0x1040 /* Resume and suspend bits */
 #define USBPORT_OVER_CURRENT 0x0400
 #define USBPORT_PR           0x0200
-#define USBPORT_LSDA         0x0200
+#define USBPORT_LSDA         0x0100 /* Bit 8 (0x0200 is the reset bit) */
 
 /*
-    Returns the IO Port of a uhci's port
+    Returns the register offset of a uhci's port (uhci_readw/uhci_writew add io_port themselves,
+    returning io_port + offset made them access io_port twice)
     0 If error.
 */
 static u16 uhci_get_port_reg(struct uhci_hcd* uhci, u16 port) {
     #ifdef CAUTIOUS
-        if (port > uhci->rh_numports)
+        if (port >= uhci->rh_numports)
             return 0;
     #endif
-    return uhci->io_port + PORT_OFFSET + (PORT_SIZE * port);
+    return PORT_OFFSET + (PORT_SIZE * port);
 }
 
 /*
@@ -59,7 +60,7 @@ int uhci_reset_port(struct uhci_hcd* uhci, u16 port) {
             return -1;
     #endif
 
-    u16 data = uhci_readw(uhci, port);
+    u16 data = uhci_readw(uhci, reg); // Was reading the register at offset "port"
     int timeout = 100;
 
     data |= PORT_RESET_BIT;

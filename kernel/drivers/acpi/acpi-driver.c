@@ -148,7 +148,8 @@ static struct acpi_madt *find_madt_via_rsdt(u32 rsdt_phys)
 static int parse_madt_entries(struct acpi* acpi)
 {
     int isos_count = 0;
-    while (acpi->isos[isos_count++]);
+    while (isos_count < 10 && acpi->isos[isos_count]) // The old loop skipped a slot
+        isos_count++;
 
     if (!acpi->madt)
         return 0;
@@ -185,7 +186,8 @@ static int parse_madt_entries(struct acpi* acpi)
             }
 
             case 2: { // ISO (Interrupt Source Override)
-                acpi->isos[isos_count++] = (struct madt_iso *)ptr;
+                if (isos_count < 10)
+                    acpi->isos[isos_count++] = (struct madt_iso *)ptr;
                 break;
             }
             default:

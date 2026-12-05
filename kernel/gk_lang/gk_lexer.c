@@ -92,6 +92,10 @@ bool gk_lex(GkState* s, const char* src) {
         }
 
         if (indent > indent_stack[indent_top]) {
+            if (indent_top + 1 >= MAX_INDENT) {
+                gk_strcpy(s->error, "too many indentation levels");
+                return false;
+            }
             indent_stack[++indent_top] = indent;
             if (!emit(s, TOK_INDENT, line)) return false;
         } else {

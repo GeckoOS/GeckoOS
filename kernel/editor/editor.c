@@ -218,6 +218,8 @@ static void ed_strcpy(char *dst, const char *src, int maxlen) {
 
 void editor_run(struct drive_fs_t *fs, const char *filename, u8 color) {
     ed_strcpy(ed_filename, filename, 32);
+    ed_len      = 0;    // ed_load is disabled, so don't keep the previous session's text
+    ed_buf[0]   = '\0';
     ed_cur      = 0;
     ed_view_row = 0;
     ed_dirty    = false;

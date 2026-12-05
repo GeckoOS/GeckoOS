@@ -8,13 +8,23 @@
 struct vfs_filesystem* create_devfs() {
     struct vfs_filesystem* devfs = kmalloc(sizeof(struct vfs_filesystem));
     if (!devfs) return NULL;
+    memset(devfs, 0, sizeof(struct vfs_filesystem));
 
     strcpy(devfs->name, "devfs");
 
     struct devfs_node* root = kmalloc(sizeof(struct devfs_node));
+    if (!root) {
+        kfree(devfs);
+        return NULL;
+    }
     memset(root, 0, sizeof(struct devfs_node));
 
     root->inode = vfs_inode_create(devfs, (u64)root);
+    if (!root->inode) {
+        kfree(root);
+        kfree(devfs);
+        return NULL;
+    }
 
     root->inode->mode = VFS_DIR;
     root->inode->fs = devfs;
@@ -33,17 +43,21 @@ size_t devfs_vfs_read(struct vfs_inode* inode, size_t offset, u8* buffer, size_t
     struct devfs_node* node = (struct devfs_node*)inode->reserved;
     if (!node->device) {
         if (!node->data) return -ENODEV;
+        // Plain data nodes: copy what's inside the file's bounds
+        size_t size = node->inode ? node->inode->size : inode->size;
+        if (offset >= size) return 0;
+        if (len > size - offset) len = size - offset;
         memcpy(buffer, node->data + offset, len);
-        // TODO: Fix this
+        return len;
     }
+    if (!node->device->read) return -ENOSYS;
     return node->device->read(inode->reserved, buffer, len);
 }
 size_t devfs_vfs_write(struct vfs_inode* inode, size_t offset, const u8* buffer, size_t len) {
     struct devfs_node* node = (struct devfs_node*)inode->reserved;
-    if (!node->device) {
-        if (!node->data) return -ENODEV;
-        // TODO: Complete this
-    }
+    if (!node->device) // TODO: Writing plain data nodes
+        return node->data ? -ENOSYS : -ENODEV;
+    if (!node->device->write) return -ENOSYS;
     return node->device->write(inode->reserved, buffer, len);
 }
 
@@ -57,11 +71,11 @@ int devfs_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode
         if (child->name) {
             if (strcmp(child->name, name) != 0) goto mismatch; // Human is dead, Mismatch
 
-            struct vfs_inode* inod = vfs_inode_create(inode->fs, (u64)inode);
-            if (!inod) return -ENOMEM;
+            // Every node already owns its inode (creating one keyed by the parent's address
+            // made all the children of a directory share, and overwrite, the same inode)
+            struct vfs_inode* inod = child->inode;
+            if (!inod) return -ENOENT;
 
-            inod->size = child->inode->size;
-            inod->mode = child->inode->mode;
             inod->ops = vfs_ops[VFS_OPS_DEVFS];
             inod->reserved = child;
             *buffer = inod;
@@ -80,7 +94,11 @@ int devfs_vfs_mkdir(struct vfs_inode* inode, const char* name) {
 
     struct devfs_node* ramfs_n = kmalloc(sizeof(struct devfs_node));
     struct vfs_inode* in = kmalloc(sizeof(struct vfs_inode));
-    if (!in || !ramfs_n) return -ENOMEM;
+    if (!in || !ramfs_n) {
+        kfree(in);
+        kfree(ramfs_n);
+        return -ENOMEM;
+    }
     memset(in, 0, sizeof(struct vfs_inode));
     memset(ramfs_n, 0, sizeof(struct devfs_node));
 
@@ -118,7 +136,11 @@ int devfs_vfs_create(struct vfs_inode* inode, const char* name) {
     struct devfs_node* ramfs_n = kmalloc(sizeof(struct devfs_node));
     struct vfs_inode* in = kmalloc(sizeof(struct vfs_inode));
 
-    if (!in || !ramfs_n) return -ENOMEM;
+    if (!in || !ramfs_n) {
+        kfree(in);
+        kfree(ramfs_n);
+        return -ENOMEM;
+    }
 
     memset(in, 0, sizeof(struct vfs_inode));
     memset(ramfs_n, 0, sizeof(struct devfs_node));

@@ -263,16 +263,14 @@ static void cmd_print_ticks(u8 color) {
 
 static void cmd_fsmount(u8 color) {
     printc("\n", color);
-    for (int i = 1; i < 6; i++) {
-        printf("Trying drive %d", i);
-
+    for (int i = 0; i < 32; i++) { // Note: Hardcode size
         struct kdrive_t* drive = get_kdrive(i);
-        if (!drive) {
-            printf("Drive %d dosen't exists\n", i);
-            return;
-        }
-        if (fsmount(drive)) break;
+        if (!drive) continue;
+
+        printf("Trying drive %d\n", i);
+        if (fsmount(drive) == 0) return; // fsmount returns 0 on success
     }
+    printf("No drive could be mounted\n");
 }
 
 static void cmd_ls(u8 color) {
@@ -323,10 +321,23 @@ static void cmd_cat(u8 color) {
         If the file is too big, it cannot be printed
         That is a design issue
     */
-    u8* bytes = kmalloc(inode->size);
-    vfs_read(inode, bytes, 4096, 0);
+    if (inode->size == 0) {
+        printf("\n");
+        return;
+    }
+
+    u8* bytes = kmalloc(inode->size + 1);
+    if (!bytes) {
+        printf("Not enough memory to read the file\n");
+        return;
+    }
+
+    long read = (long)vfs_read(inode, bytes, inode->size, 0);
+    if (read < 0) read = 0;
+    bytes[read] = 0;
 
     printf("%s\n", bytes);
+    kfree(bytes);
 }
 
 static void cmd_fsinfo(u8 color) {
@@ -401,12 +412,32 @@ static void cmd_cp(u8 color) {
         #endif
         return;
     }
+    if (src_inode->mode == VFS_DIR) {
+        printf("The source is a directory\n");
+        return;
+    }
+
     ret = vfs_lookup_path((char*)dst, &dst_inode);
+    if (ret == -ENOENT) {
+        // Create the file if it dosen't exists and look it up again (dst_inode isn't set yet)
+        if ((ret = vfs_create_path((char*)dst)) != 0 ||
+            (ret = vfs_lookup_path((char*)dst, &dst_inode)) != 0) {
+            printf("Couldn't create the destination file\n");
+            return;
+        }
+    } else if (ret != 0) {
+        printf("Invalid destination path\n");
+        return;
+    }
 
     src_file = vfs_open(src_inode, P_FILE_R);
-    if (ret == -ENOENT)
-        vfs_create_path((char*)dst); // create file if it dosen't exists
     dst_file = vfs_open(dst_inode, P_FILE_W);
+    if (!src_file || !dst_file) {
+        printf("Couldn't open the files\n");
+        if (src_file) vfs_close(src_file);
+        if (dst_file) vfs_close(dst_file);
+        return;
+    }
 
     transferred = 0;
     trips = (src_inode->size / 1024) + 1;
@@ -502,19 +533,24 @@ static void cmd_echo(u8 color) {
 }
 
 static void cmd_write(u8 color) {
-    unsigned char fname[32];
+    unsigned char fname[PATH_MAX];
     unsigned char content[256];
+    struct vfs_inode* inode;
     if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
 
-    printc("\nFilename: ", color);
-    input(fname, 32, color);
+    printc("\nFile path: ", color);
+    input(fname, PATH_MAX, color);
     printc("\nText to append: ", color);
     input(content, 255, color);
     printc("\n", color);
 
-    // int result = fat32_append_file(fs[actual_fs], (char*)fname,
-    //                                (const u8*)content, strlen((char*)content));
-    if (0 == 0) {
+    // It used to always report success without writing anything
+    long result = -1;
+    size_t len = strlen((char*)content);
+    if (vfs_lookup_path((char*)fname, &inode) == 0 && inode->mode != VFS_DIR)
+        result = (long)vfs_write(inode, content, len, inode->size);
+
+    if (result == (long)len) {
         printc("Appended to: ", color);
         printc((char*)fname, color);
         printc("\n", color);
@@ -535,13 +571,14 @@ static void cmd_uptime(u8 color) {
 }
 
 static void cmd_meminfo(u8 color) {
-    const u64 base = (u64)get_heap_addr() + 0x100000;
+    const u64 end    = (u64)get_kalloc_end();
     const u64 length = get_heap_length();
+    const u64 window = end > (u64)get_heap_addr() ? end - (u64)get_heap_addr() : 0;
 
     printc("\nMemory:\n", color);
-    printf("  Heap base : %llx\n", base);
-    printf("  Heap end  : %llx (%lluMb window)\n", base + length, length / 1048576);
-    printf("  Memory size  : %lluMb\n", length / 1048576);
+    printf("  Region base : %llx\n", (u64)get_heap_addr());
+    printf("  Heap end    : %llx (%lluMb window)\n", end, window / 1048576);
+    printf("  Memory size : %lluMb\n", length / 1048576);
     printc("\n", color);
 }
 
@@ -611,11 +648,11 @@ static u32 parse_ip(const char *str) {
     u32 a = 0, b = 0, c = 0, d = 0;
     int i = 0;
     while (*str >= '0' && *str <= '9') { a = a * 10 + (*str - '0'); str++; }
-    if (*str == '.') str++; i++;
+    if (*str == '.') { str++; i++; }
     while (*str >= '0' && *str <= '9') { b = b * 10 + (*str - '0'); str++; }
-    if (*str == '.') str++; i++;
+    if (*str == '.') { str++; i++; }
     while (*str >= '0' && *str <= '9') { c = c * 10 + (*str - '0'); str++; }
-    if (*str == '.') str++; i++;
+    if (*str == '.') { str++; i++; }
     while (*str >= '0' && *str <= '9') { d = d * 10 + (*str - '0'); str++; }
     return IP(a, b, c, d);
 }
@@ -656,7 +693,7 @@ static void cmd_ping(u8 color) {
 
     arp_request(target_ip);
 
-    int tick_start = lapic_timer_tick;
+    u64 tick_start = lapic_timer_tick;
     int resolved = 0;
     u8 mac[6];
 
@@ -684,7 +721,7 @@ static void cmd_ping(u8 color) {
         icmp_send_echo_request(target_ip, ping_id, i);
         sent++;
 
-        int wait_start = lapic_timer_tick;
+        u64 wait_start = lapic_timer_tick;
         int got_reply = 0;
 
         while (lapic_timer_tick - wait_start < 100) {
@@ -748,19 +785,26 @@ static void cmd_show_usb_info(u8 color) {
         printf("%s USB %s\n", usb_types_table[usb_devices[i].type], connected ? "" : " (Disconnected)");
         if (!connected) continue;
 
+        // Zeroed so descriptors that aren't fetched have bLength 0 instead of garbage
         struct usb_string_descriptor string;
+        memset(&string, 0, sizeof(string));
         usb_get_string(&usb_devices[i], &string, 0, 0);
 
+        int langs = string.header.bLength >= 2 ? (string.header.bLength - 2) / 2 : 0;
         u16 default_code = 0x0409;
         bool found = false;
-        for (int y = 0; y < (string.header.bLength - 2) / sizeof(u16); y++)
+        for (int y = 0; y < langs; y++)
             if (string.string[y] == default_code) found = true;
-        if (!found) default_code = string.string[(string.header.bLength - 2) / 2];
+        if (!found && langs) default_code = string.string[0]; // [langs] was one past the end
 
         struct usb_string_descriptor manufacter;
         struct usb_string_descriptor product;
         struct usb_configuration_descriptor config;
         struct usb_string_descriptor config_string;
+        memset(&manufacter, 0, sizeof(manufacter));
+        memset(&product, 0, sizeof(product));
+        memset(&config, 0, sizeof(config));
+        memset(&config_string, 0, sizeof(config_string));
 
         if (usb_devices[i].data.device_descriptor.iProduct) usb_get_string(&usb_devices[i], &product, usb_devices[i].data.device_descriptor.iProduct, default_code);
         if (usb_devices[i].data.device_descriptor.iManufacter) usb_get_string(&usb_devices[i], &manufacter, usb_devices[i].data.device_descriptor.iManufacter, default_code);
@@ -776,13 +820,13 @@ static void cmd_show_usb_info(u8 color) {
 
         printf("\n");
         printf("USB Descriptor parsed:\n");
-        if (product.header.bLength - 2) {
+        if (product.header.bLength > 2) {
             printf("  USB Product: ");
             for (int y = 0; y < (product.header.bLength - 2) / 2; y++)
                 printf("%c", product.string[y]);
             printf("\n");
         }
-        if (manufacter.header.bLength - 2) {
+        if (manufacter.header.bLength > 2) {
             printf("  USB Manufacter: ");
             for (int y = 0; y < (manufacter.header.bLength - 2) / 2; y++)
                 printf("%c", manufacter.string[y]);
@@ -795,13 +839,14 @@ static void cmd_show_usb_info(u8 color) {
         printf("  USB ProductID: %d\n", usb_devices[i].data.device_descriptor.idProduct);
         printf("  USB Possible configurations: %d\n", usb_devices[i].data.device_descriptor.bNumConfigurations);
         printf("  USB Max packet size: %d\n", usb_devices[i].data.device_descriptor.bMaxpacketsize);
-        printf("  USB Supported langs: %d\n", (string.header.bLength - 2) / 2);
-        for (int y = 0; y < (string.header.bLength - 2) / sizeof(u16); y++)
+        printf("  USB Supported langs: %d\n", langs);
+        for (int y = 0; y < langs; y++)
             printf("    USB Supported lang: 0x%04x\n", ((u16*)string.string)[y]);
         printf("USB Configuration #0:\n");
         printf("  USB Configuration name: ");
         for (int y = 0; y < (config_string.header.bLength - 2) / 2; y++)
-             printf("%c", config_string.string[y]); printf("\n");
+            printf("%c", config_string.string[y]);
+        printf("\n");
         printf("  USB Configuration interfaces num: %d\n", config.bNumInterfaces);
         printf("  USB Configuration max power: %dmA\n", config.bMaxPower / 2);
 
@@ -816,7 +861,8 @@ static void cmd_showdrives(u8 color) {
         printf("%p: %s - %s\n", get_kdrive(i), get_kdrive(i)->sysname, get_kdrive(i)->name);
     }
 
-    printf("Actual filesystem's drive: %s\n", fss[actual_fs]->drive->name);
+    if (fss[actual_fs])
+        printf("Actual filesystem's drive: %s\n", fss[actual_fs]->drive->name);
 }
 
 static void cmd_mounts(u8 color) {
@@ -836,8 +882,12 @@ static void cmd_cd(u8 color) {
     input(path, 4096, color);
 
     struct vfs_inode* inode;
-    if (vfs_lookup_path((char*)path, &inode) == -ENOENT) {
+    if (vfs_lookup_path((char*)path, &inode) != 0) { // Other errors left inode uninitialized
         printf("\nPath not found\n");
+        return;
+    }
+    if (inode->mode != VFS_DIR) {
+        printf("\nThat path isn't a directory\n");
         return;
     }
 

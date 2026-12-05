@@ -40,9 +40,11 @@ i32 find_first_free_blocks(u32 num_blocks)
     if (num_blocks == 0)
         return -1;
 
-    for (u64 i = 0; i < max_blocks / 32; i++) {
+    for (u64 i = 0; i < (max_blocks + 31) / 32; i++) {
         if (memory_map[i] != 0xFFFFFFFF) {
             for (i32 j = 0; j < 32; j++) {
+                if ((u64)i * 32 + j >= max_blocks)
+                    return -1;
                 if (!(memory_map[i] & (1u << j))) {
                     u32 free_count = 0;
                     for (u32 k = 0; k < num_blocks; k++) {
@@ -107,10 +109,14 @@ void initialize_memory_manager_from_mbi(u64 mbi_addr)
     max_blocks = (max_addr_used + BLOCK_SIZE - 1) / BLOCK_SIZE;
     u64 bitmap_bytes =
         (max_blocks + BLOCKS_PER_BYTE - 1) / BLOCKS_PER_BYTE;
+    bitmap_bytes = (bitmap_bytes + 3) & ~3ULL; // The bitmap is accessed as u32 words
     u64 bitmap_blocks = (bitmap_bytes + BLOCK_SIZE - 1) / BLOCK_SIZE;
 
     // Find a location for the bitmap (just after kernel is safe)
     bitmap_base = ((u64)_kernel_end + BLOCK_SIZE - 1) & ~(BLOCK_SIZE - 1);
+    // Don't overwrite the multiboot information (we still have to parse it below)
+    if (mbi_addr < bitmap_base + bitmap_bytes && mbi_end > bitmap_base)
+        bitmap_base = (mbi_end + BLOCK_SIZE - 1) & ~(BLOCK_SIZE - 1);
     memory_map  = (u32 *)(uintptr_t)bitmap_base;
     bitmap_size_blocks = bitmap_blocks;
 
@@ -129,7 +135,7 @@ void initialize_memory_manager_from_mbi(u64 mbi_addr)
                     #ifdef DEBUG
                         if (entry->length) set_printf_color(VGA_COLOR_DARK_GREY);
                         else set_printf_color(VGA_COLOR_RED);
-                        printf("Available memory at 0x%llu with %llu bytes\n", entry->base_addr, entry->length);
+                        printf("Available memory at 0x%llx with %llu bytes\n", entry->base_addr, entry->length);
                     #endif
                     #ifdef MISCELLANEOUS
                         if (!entry->length)
@@ -158,8 +164,7 @@ void initialize_memory_manager_from_mbi(u64 mbi_addr)
     reserve_region(bitmap_base, bitmap_bytes);
 
     // Reserve the first block (BIOS/Legacy)
-    set_block(0);
-    used_blocks++;
+    reserve_region(0, BLOCK_SIZE);
 
     // for lapic vectors
     #define AP_TRAMPOLINE_ADDR 0x8000
@@ -167,12 +172,15 @@ void initialize_memory_manager_from_mbi(u64 mbi_addr)
     reserve_region(AP_TRAMPOLINE_ADDR, AP_TRAMPOLINE_SIZE);
 }
 
+u64 pmm_reserved_end(void)
+{ return bitmap_base + bitmap_size_blocks * BLOCK_SIZE; }
+
 void deinitialize_memory_region(u64 base_address, u64 size)
 { reserve_region(base_address, size); }
 
 void *allocate_blocks(u32 num_blocks)
 {
-    if ((max_blocks - used_blocks) <= num_blocks)
+    if ((max_blocks - used_blocks) < num_blocks)
         return NULL;
 
     i32 start = find_first_free_blocks(num_blocks);
@@ -193,8 +201,11 @@ void free_blocks(const void *address, u32 num_blocks)
     if (start < 0 || (u64)start + num_blocks > max_blocks)
         return;
 
-    for (u32 i = 0; i < num_blocks; i++)
-        unset_block((u32)start + i);
-
-    used_blocks -= num_blocks;
+    for (u32 i = 0; i < num_blocks; i++) {
+        u32 bit = (u32)start + i;
+        if (memory_map[bit / 32] & (1u << (bit % 32))) { // Don't count double frees
+            unset_block(bit);
+            used_blocks--;
+        }
+    }
 }

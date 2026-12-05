@@ -19,7 +19,7 @@ void arp_init(void) {
 }
 
 void arp_handle(u8 *data, u16 len) {
-    (void)len;
+    if (len < sizeof(arp_packet_t)) return;
     arp_packet_t *arp = (arp_packet_t *)data;
 
     u16 op = __builtin_bswap16(arp->op);

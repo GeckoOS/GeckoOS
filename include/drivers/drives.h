@@ -4,7 +4,7 @@
 #include <sys/types.h>
 #include <partition/partition.h>
 
-#define DRIVE_SET_ERROR(drive, error) drive->flags |= (error << 1)
+#define DRIVE_SET_ERROR(drive, error) ((drive)->flags |= (((error) & 0xFF) << 2)) // Bits 2 - 9
 
 #define ERR_CORRUPT_HEADER 1
 

@@ -86,7 +86,8 @@ void lapic_timer_start(void)
     // Set initial count
     lapic_write(LAPIC_REG_TIMER_ICR, 0x100000);
 
-    irq_install_handler(48, lapic_timer_handler, 0);
+    // Vector 48 is dispatched as IRQ 16 and irq_install() already registers lapic_timer_handler
+    // there. irq_install_handler(48, ...) also reprogrammed IOAPIC pin 48, which doesn't exist.
 }
 
 volatile u64 lapic_timer_tick = 0;
@@ -136,7 +137,7 @@ int lapic_init()
 
     // Map LAPIC
     uintptr_t lapic_phys = cpu_get_apic_base();
-    if (global_acpi->acpi_lapic_base != 0) {
+    if (global_acpi && global_acpi->acpi_lapic_base != 0) {
         lapic_phys = (u64)global_acpi->acpi_lapic_base;
     }
 
@@ -218,6 +219,13 @@ static void send_ipi(unsigned apic_id, unsigned trigger, unsigned level,
 
 void lapic_start_cores()
 {
+    /*
+        Nothing copies AP startup code to AP_TRAMPOLINE_ADDR yet, so a SIPI makes the other
+        core execute whatever is in that page (zeroes = "add [bx+si], al", which writes memory).
+        Don't wake the APs until there is a trampoline.
+    */
+    if (1) return;
+
     u8 vector = AP_TRAMPOLINE_ADDR >> 12;
     // Send INIT IPI to APIC ID 1
     send_ipi(1, 0, 0, 0x05, 0); // mode=5 = INIT
