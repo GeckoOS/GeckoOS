@@ -27,6 +27,7 @@ struct ide_device {
     u16 Capabilities;
     u32 CommandSets;
     u32 Size;        // Size in sector
+    u32 SectorSize;
     u8  Model[41];
 } ide_devices[4];
 
@@ -229,6 +230,18 @@ void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
                 ide_devices[count].Model[k + 1] = ide_buf[ATA_IDENT_MODEL + k];
             }
 
+            u32 logical_sector_size;
+            if ((ide_buf[ATA_IDENT_FIELDVALID] & (1 << 12)) == 0)
+                logical_sector_size = 512;
+            else
+                logical_sector_size = ((u32)ide_buf[117] | ((u32)ide_buf[118] << 16)) * 2;
+            
+            ide_devices[count].SectorSize = logical_sector_size;
+
+            #ifdef DEBUG
+                dprintf("disk sector size: %d\n", logical_sector_size);
+            #endif
+
             count++;
         }
 
@@ -242,7 +255,7 @@ void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
                 drive->userdata1 = i;
                 drive->read = ide_drives_read;
                 drive->write = ide_drives_write;
-                drive->sector_size = 512; // Hardcoded sector size
+                drive->sector_size = ide_devices[i].SectorSize;
                 register_kdrive(drive);
             }
 

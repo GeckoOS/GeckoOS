@@ -61,13 +61,14 @@ struct madt_iso {
     u16 flags;
 } __attribute__((packed));
 
-struct acpi_gas {
-    u8 AddressSpace;
-    u8 BitWidth;
-    u8 BitOffset;
-    u8 AccessSize;
-    u64 Address;
-};
+struct acpi_gas
+{
+    u8 address_space_id;    // 0 - system memory, 1 - system I/O
+    u8 register_bit_width;
+    u8 register_bit_offset;
+    u8 reserved;
+    u64 address;
+} __attribute__((packed));
 
 typedef struct {
     acpi_header_t header;

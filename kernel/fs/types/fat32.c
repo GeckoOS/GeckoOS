@@ -656,6 +656,9 @@ struct drive_fs_t *fat32_drive_open(struct kdrive *drive,
         goto error;
     }
 
+    if (volume.bpb.bytes_per_sector != drive->sector_size)
+        printf("FAT32] Warn: FAT32 BPB sector size is not equal to the disk sector size\n");
+
     if (volume.bpb.sectors_per_fat_16 != 0) {
         printf("FAT32] Error: sectors_per_fat_16 != 0; this may be a FAT16 volume\n");
         goto error;

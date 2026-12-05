@@ -135,6 +135,8 @@ void kmain() {
     // Adds the devfs to the virtual filesystems array
     vfs_devfs_init();
     vfs_add_vfs(create_devfs());
+    
+    // check the memory region 0x000Fe0000 and check its first 2 bytes
 
     // Set the first virtual filesystem as the root one
     vfs_set_root_(get_vfs_(0));
