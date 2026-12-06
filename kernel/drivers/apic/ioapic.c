@@ -1,6 +1,6 @@
 #include <drivers/apic/ioapic.h>
 #include <drivers/acpi/acpi-driver.h>
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <drivers/vga.h>
 #include <mem/paging.h>
 #include <terminal/terminal.h>

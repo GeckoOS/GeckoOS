@@ -23,6 +23,7 @@ struct partition
 		And the rest are unused
 	*/
 	struct gpt_partition_extra* gpt; // More information about the partition (This is only used in GPT disks)
+	struct drive_fs* fs;
 };
 
 enum partition_type_t

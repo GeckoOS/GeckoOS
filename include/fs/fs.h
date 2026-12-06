@@ -15,7 +15,7 @@
 
 // nfoxers - forward declaration to fix -Wvisibility
 struct drive_file_t;
-struct drive_fs_t;
+struct drive_fs;
 struct drive_dir_t;
 
 typedef size_t (*fn_df_read)(struct drive_file_t *, size_t offset, size_t count, u8 *data);
@@ -26,9 +26,9 @@ typedef size_t (*fn_df_close)(struct drive_file_t *);
 
 typedef struct fs_entries_t (*fn_get_entries)(struct drive_dir_t *);
 
-typedef struct fs_entries_t (*fn_root_get_entries)(struct drive_fs_t *);
+typedef struct fs_entries_t (*fn_root_get_entries)(struct drive_fs *);
 
-typedef struct drive_dir_t *(*fn_get_root_entry)(struct drive_fs_t *);
+typedef struct drive_dir_t *(*fn_get_root_entry)(struct drive_fs *);
 
 enum drive_entry_type_t
 {
@@ -41,7 +41,7 @@ struct drive_file_t
 {
 	enum drive_entry_type_t type;
 	char name[FILENAME_MAX];
-	struct drive_fs_t *fs;
+	struct drive_fs *fs;
 	size_t file_size;
 	void *userdata1;
 	size_t userdata2;
@@ -55,7 +55,7 @@ struct drive_dir_t
 {
 	enum drive_entry_type_t type;
 	char name[FILENAME_MAX];
-	struct drive_fs_t *fs;
+	struct drive_fs *fs;
 	void *userdata1;
 	size_t userdata2;
 	size_t userdata3;
@@ -76,7 +76,7 @@ struct fs_entries_t
 	drive_entry_t *entries;
 };
 
-struct drive_fs_t
+struct drive_fs
 {
 	char volume_name[32];
 
@@ -89,19 +89,18 @@ struct drive_fs_t
 
 	u32 fs_type;
 	u32 vfs_ops;
+
+	struct vfs_filesystem* vfs;
 };
 
 struct filesystem_type {
-	struct drive_fs_t* (*driver)(struct kdrive* drive, struct partition* partition);
+	struct drive_fs* (*driver)(struct kdrive* drive, struct partition* partition);
 	u32 type;
 };
 
-struct drive_fs_t *fs_partition_open( struct kdrive *drive, struct partition *partition );
+struct drive_fs *fs_partition_open( struct kdrive *drive, struct partition *partition );
 
 int fsmount(struct kdrive* d);
 struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition* partition);
-
-extern struct drive_fs_t* fss[16];
-extern int actual_fs;
 
 #endif

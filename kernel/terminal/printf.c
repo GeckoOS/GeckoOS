@@ -1,4 +1,4 @@
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <drivers/pit.h>
 #include <drivers/serial.h>
 #define NANOPRINTF_IMPLEMENTATION

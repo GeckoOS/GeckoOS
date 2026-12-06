@@ -1,5 +1,5 @@
 #include <drivers/acpi/acpi-driver.h>
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <drivers/ps2.h>
 #include <drivers/pit.h>
 #include <mem/mmu.h>
@@ -116,27 +116,26 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
 }
 
 void kmain() {
-    int i;
+    int drive_index;
 
     struct kdrive* drive;
-    for (i = 0; i < 32; i++) { // Note: Hardcode size
-        if (!(drive = get_kdrive(i))) continue;
+    for (drive_index = 0; drive_index < 32; drive_index++) { // Note: Hardcode size
+        if (!(drive = get_kdrive(drive_index))) continue;
         fsmount(drive);
+        break;
     }
 
-    if (!fss[actual_fs]) {
+    if (!get_kdrive(drive_index)->partitions.partitions->fs) {
         printf("There is no filesystem available\n");
         goto loop;
     }
 
     // Adds the first drive partition's filesystem to the virtual filesystems array
-    vfs_add_fs(fss[actual_fs]);
+    vfs_add_fs(get_kdrive(drive_index)->partitions.partitions->fs);
 
     // Adds the devfs to the virtual filesystems array
     vfs_devfs_init();
     vfs_add_vfs(create_devfs());
-    
-    // check the memory region 0x000Fe0000 and check its first 2 bytes
 
     // Set the first virtual filesystem as the root one
     vfs_set_root_(get_vfs_(0));

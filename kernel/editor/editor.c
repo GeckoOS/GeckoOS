@@ -156,7 +156,7 @@ static void ed_move_down(void) {
     ed_cur = ed_line_start(line + 1) + col;
 }
 //save
-static void ed_save(struct drive_fs_t *fs) {
+static void ed_save(struct drive_fs *fs) {
     #if 0
     if (!fs) {
         ed_fill_row(ED_H - 1, ed_color_status);
@@ -173,7 +173,7 @@ static void ed_save(struct drive_fs_t *fs) {
 }
 
 #if 0
-static void ed_load(struct drive_fs_t *fs) {
+static void ed_load(struct drive_fs *fs) {
     ed_len = 0;
     ed_buf[0] = '\0';
     if (!fs) return;
@@ -216,7 +216,7 @@ static void ed_strcpy(char *dst, const char *src, int maxlen) {
     dst[i] = '\0';
 }
 
-void editor_run(struct drive_fs_t *fs, const char *filename, u8 color) {
+void editor_run(struct drive_fs *fs, const char *filename, u8 color) {
     ed_strcpy(ed_filename, filename, 32);
     ed_cur      = 0;
     ed_view_row = 0;

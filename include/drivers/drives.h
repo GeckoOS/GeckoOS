@@ -27,8 +27,6 @@ struct kdrive
 	kdrive_read_sectors read;
 	kdrive_write_sectors write;
 
-	struct drive_fs_t* fs;
-
 	u32 flags : 10;
 	/*
 		BIT     REASON

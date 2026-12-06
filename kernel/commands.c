@@ -1,4 +1,4 @@
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <drivers/drives.h>
 #include <drivers/hid/keyboard.h>
 #include <drivers/hid/keyboard_scancode.h>
@@ -279,8 +279,8 @@ static void cmd_ls(u8 color) {
     struct fs_entries_t entries;
     int i;
     printc("\n", color);
-    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
-    entries = fss[actual_fs]->root_dir.get_entries(&fss[actual_fs]->root_dir);
+    if (!get_kdrive(0)->partitions.partitions->fs) { printf("Not mounted\n"); return; }
+    entries = get_kdrive(0)->partitions.partitions->fs->root_dir.get_entries(&get_kdrive(0)->partitions.partitions->fs->root_dir);
 
     for (i = 0; i < (int)entries.count; i++) {
         switch(entries.entries[i].type) {
@@ -330,12 +330,12 @@ static void cmd_cat(u8 color) {
 }
 
 static void cmd_fsinfo(u8 color) {
-    if (!fss[actual_fs]) {
+    if (!get_kdrive(0)->partitions.partitions->fs) {
         printc("\nFilesystem not mounted. Run 'fsmount' first.\n", VGA_COLOR_RED);
         return;
     }
     printc("\n", color);
-    fat32_print_info(fss[actual_fs], color);
+    fat32_print_info(get_kdrive(0)->partitions.partitions->fs, color);
 }
 
 static void cmd_touch(u8 color) {
@@ -351,7 +351,7 @@ static void cmd_touch(u8 color) {
 
 static void cmd_rm(u8 color) {
     unsigned char fname[32];
-    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
+    if (!get_kdrive(0)->partitions.partitions->fs) { printf("Not mounted\n"); return; }
 
     printc("\nFilename to delete: ", color);
     input(fname, 32, color);
@@ -366,7 +366,7 @@ static void cmd_rm(u8 color) {
         return;
     }
 
-    int result = fat32_delete_file(fss[actual_fs], (char*)fname);
+    int result = fat32_delete_file(get_kdrive(0)->partitions.partitions->fs, (char*)fname);
     if (result == 0) {
         printc("Deleted: ", color);
         printc((char*)fname, color);
@@ -478,7 +478,7 @@ static void cmd_mv(u8 color) {
 
 static void cmd_mkdir(u8 color) {
     u8 dname[PATH_MAX];
-    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
+    if (!get_kdrive(0)->partitions.partitions->fs) { printf("Not mounted\n"); return; }
 
     printc("\nDirectory path: ", color);
     input(dname, 200, color);
@@ -504,7 +504,7 @@ static void cmd_echo(u8 color) {
 static void cmd_write(u8 color) {
     unsigned char fname[32];
     unsigned char content[256];
-    if (!fss[actual_fs]) { printf("Not mounted\n"); return; }
+    if (!get_kdrive(0)->partitions.partitions->fs) { printf("Not mounted\n"); return; }
 
     printc("\nFilename: ", color);
     input(fname, 32, color);
@@ -816,7 +816,7 @@ static void cmd_showdrives(u8 color) {
         printf("%p: %s - %s\n", get_kdrive(i), get_kdrive(i)->sysname, get_kdrive(i)->name);
     }
 
-    printf("Actual filesystem's drive: %s\n", fss[actual_fs]->drive->name);
+    printf("Actual filesystem's drive: %s\n", get_kdrive(0)->partitions.partitions->fs->drive->name);
 }
 
 static void cmd_mounts(u8 color) {

@@ -53,7 +53,7 @@ int fat32_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode
 struct vfs_dir* fat32_vfs_opendir(struct vfs_inode* inode) {
     struct vfs_dir* dir = kmalloc(sizeof(struct vfs_dir));
 
-    u32 son_cluster = fat32_next_cluster(((struct drive_fs_t*)inode->fs->reserved)->drive, ((struct drive_file_t*)inode->reserved)->userdata1, inode->ino);
+    u32 son_cluster = fat32_next_cluster(((struct drive_fs*)inode->fs->reserved)->drive, ((struct drive_file_t*)inode->reserved)->userdata1, inode->ino);
 
     dir->inode = inode;
     dir->current = vfs_inode_create(inode->fs, son_cluster);

@@ -12,6 +12,6 @@
 // Maximum line length
 #define EDITOR_MAX_LINELEN  79
 
-void editor_run(struct drive_fs_t *fs, const char *filename, u8 color);
+void editor_run(struct drive_fs *fs, const char *filename, u8 color);
 
 #endif // EDITOR_H

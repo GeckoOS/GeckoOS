@@ -19,6 +19,8 @@
 #define Tn_INT_ROUTE_CNF 0x3E00
 #define Tn_32MODE_CNF    0x0100
 #define Tn_SIZE_CAP      0x0020
+#define Tn_PER_INT_CAP   0x0010
+#define Tn_TYPE_CNF      0x0008
 
 // Getting the timers registers
 #define HPET_Tn_CFG(n)		(0x100 + 0x20 * n)
@@ -28,12 +30,15 @@
 
 struct hpet_base {
     u64 cfg_boot;
+    u64 frec;
 
     struct hpet_timer* timers;
     u32 timers_count;
 };
 
 struct hpet_timer {
+    struct hpet_base* base;
+
     u64 cfg_reg;
     u64 comparator_reg;
     u64 int_reg;
@@ -44,6 +49,7 @@ struct hpet_timer {
 
     u32 bits32 : 1; // Is it 32 Bits?
     u32 force_bits32 : 1; // Is it forced to be in 32 Bits?
+    u32 periodic_capable : 1;
 };
 
 static volatile u64* hpet_base_address;
@@ -65,12 +71,24 @@ static void hpet_writeq(u64 reg, u64 data)
     }
 
     static void hpet_print_timer(struct hpet_timer* timer) {
-        dprintf("timer index: %d\n", timer->index);
-        dprintf("timer irq: 0x%x\n", timer->irq);
-        dprintf("timer is 32 bits: %s\n", timer->bits32 ? "yes" : "no");
-        dprintf("timer is forced to 32 bits: %s\n", timer->force_bits32 ? "yes" : "no");
+        dprintf("timer; {index: %d, irq: 0x%x, is 32bits: %s, is force to be 32bits: %s, can be periodic: %s}\n", timer->index, timer->irq, timer->bits32 ? "yes" : "no", timer->force_bits32  ? "yes" : "no", timer->periodic_capable ? "yes" : "no");
     }
 #endif
+
+static void hpet_timer_set_one_shot(struct hpet_timer* timer) {
+    /*
+        Every comparator must be capable
+        of non-periodic mode (one-shot mode)
+    */
+    #ifdef DEBUG
+        if (timer->periodic_capable)
+            dprintf("this timer is periodic capable\n");
+    #endif
+
+    hpet_writeq(timer->cfg_reg, timer->cfg_boot & ~Tn_TYPE_CNF);
+
+    hpet_writeq(timer->comparator_reg, 1000000);
+}
 
 void hpet_init(struct hpet* hpet) {
     struct hpet_base* base = kmalloc(sizeof(struct hpet_base));
@@ -85,7 +103,7 @@ void hpet_init(struct hpet* hpet) {
 
     hpet_freq = FSEC_PER_SEC;
     period = hpet_readq(CAPABILITIES) >> 32; // Read PERIOD
-    hpet_freq /= period;
+    base->frec = hpet_freq /= period;
 
     #ifdef DEBUG
         hpet_print_id();
@@ -115,6 +133,7 @@ void hpet_init(struct hpet* hpet) {
         timer->irq = (cfg & Tn_INT_ROUTE_CNF) >> 9;
         timer->force_bits32 = cfg & Tn_32MODE_CNF;
         timer->bits32 = !(cfg & Tn_SIZE_CAP);
+        timer->periodic_capable = cfg & Tn_PER_INT_CAP;
 
         #ifdef DEBUG
             hpet_print_timer(timer);
@@ -124,4 +143,18 @@ void hpet_init(struct hpet* hpet) {
     }
 
     hpet_writeq(CONFIGURATION, base->cfg_boot | HPET_CFG_ENABLE); // Enable HPET
+
+    // Only enables one timer to one-shot
+    hpet_timer_set_one_shot(base->timers);
+
+    // for (;;) dprintf("sts: %x, counter: %llu\n", hpet_readq(base->timers->int_reg) & 0xFFFFFFFF, hpet_readq(MAIN_COUNTER));
+}
+
+void hpet_disable(struct hpet_base* base) {
+    u64 cfg;
+
+    cfg = base->cfg_boot;
+	cfg &= ~HPET_CFG_ENABLE;
+	if (!(base->cfg_boot & HPET_CFG_ENABLE))
+        hpet_writeq(CONFIGURATION, cfg);
 }

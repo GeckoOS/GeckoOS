@@ -1,4 +1,4 @@
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <drivers/acpi/acpi-driver.h>
 #include <arch/x86_64/irq.h>
 #include <mem/paging.h>
