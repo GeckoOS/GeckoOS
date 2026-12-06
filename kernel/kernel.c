@@ -1,7 +1,7 @@
 #include <drivers/acpi/acpi-driver.h>
 #include <drivers/clock/lapic.h>
 #include <drivers/ps2.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <mem/mmu.h>
 #include <colors.h>
 #include <commands.h>
@@ -115,34 +115,77 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     kmain();
 }
 
-void kmain() {
+static void init_partitions() {
+    /*
+        First we create every partition filesystem of every disk
+    */
+    struct kdrive* drive;
     int drive_index;
 
-    struct kdrive* drive;
     for (drive_index = 0; drive_index < 32; drive_index++) { // Note: Hardcode size
         if (!(drive = get_kdrive(drive_index))) continue;
         fsmount(drive);
-        break;
+    }
+}
+
+static struct kdrive* choose_main_drive() {
+    struct kdrive* match = NULL;
+    int drive_index;
+
+    for (drive_index = 0; drive_index < 32; drive_index++) {
+        match = get_kdrive(drive_index);
+        if (match) break;
     }
 
-    if (!get_kdrive(drive_index)->partitions.partitions->fs) {
-        printf("There is no filesystem available\n");
+    return match;
+}
+
+static struct partition* choose_main_partition(struct kdrive* drive) {
+    struct partition* partition = drive->partitions.partitions;
+    struct partition* comparation;
+
+    for (int i = 0; i < drive->partitions.count; i++) {
+        /*
+            Choose the biggest partition, checks if it is read only or force writing
+            and if it has a filesystem
+        */
+        comparation = &drive->partitions.partitions[i];
+
+        if ((comparation->size > partition->size))
+            if (!(comparation->flags & PARTITION_FLAG_READ_ONLY) || (comparation->flags & PARTITION_FLAG_FORCE_WRITING))
+                    if (comparation->fs)
+                        partition = comparation;
+    }
+
+    return partition;
+}
+
+void kmain() {
+    init_partitions();
+
+    struct kdrive* drive = choose_main_drive();
+    if (!drive) {
+        printf("Did you forget to buy a drive?\n");
         goto loop;
     }
 
-    // Adds the first drive partition's filesystem to the virtual filesystems array
-    vfs_add_fs(get_kdrive(drive_index)->partitions.partitions->fs);
+    struct partition* partition = choose_main_partition(drive);
+    if (!partition) {
+        printf("We are new, we don't support that filesystem (partition %s)\n", partition->sysname);
+        goto loop;
+    }
 
-    // Adds the devfs to the virtual filesystems array
+    vfs_fs_create_vfs(partition->fs);
+
     vfs_devfs_init();
-    vfs_add_vfs(create_devfs());
+    struct vfs_filesystem* devfs = create_devfs();
 
     // Set the first virtual filesystem as the root one
-    vfs_set_root_(get_vfs_(0));
+    vfs_set_leader(partition->fs->vfs);
 
     // Create /dev in the main filesystem and mount devfs there
     vfs_mkdir_path("/dev");
-    vfs_mount("/dev", get_vfs_(1));
+    vfs_mount("/dev", devfs);
 
 loop:
     #ifdef DEBUG

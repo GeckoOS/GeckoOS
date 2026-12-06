@@ -7,7 +7,7 @@
 #include <drivers/usb/host/uhci-hcd.h>
 #include <drivers/interfaces/uhci.h>
 #include <drivers/pci.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <drivers/usb/hcd.h>
 #include <drivers/usb/host/uhci-hub.h>
 #include <drivers/usb/usb-hub.h>

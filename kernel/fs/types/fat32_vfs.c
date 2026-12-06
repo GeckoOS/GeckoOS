@@ -18,7 +18,7 @@ int fat32_vfs_create(struct vfs_inode* inode, const char* name)
     { return fat32_create_file(inode->fs->reserved, inode->ino, (char*)name, (const u8*)"", 0); }
 
 int fat32_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer) {
-    struct fs_entries_t entries = fat32_get_dir_entries(inode->fs->reserved, inode->ino);
+    struct filesystem_entries entries = fat32_get_dir_entries(inode->fs->reserved, inode->ino);
 
     for (int i = 0; i < entries.count; i++) {
         if (strcasecmp(name, entries.entries[i].file.name) != 0) continue;
@@ -38,8 +38,8 @@ int fat32_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode
 
         if (entries.entries[i].type == VFS_FILE) find->size = entries.entries[i].file.file_size;
         find->mode = entries.entries[i].type;
-        find->reserved = memcpy(kmalloc(sizeof(drive_entry_t)), &entries.entries[i], sizeof(drive_entry_t)); // TODO: Add memory checker
-        find->ops = vfs_ops[VFS_OPS_FAT32];
+        find->reserved = memcpy(kmalloc(sizeof(filesystem_entry)), &entries.entries[i], sizeof(filesystem_entry)); // TODO: Add memory checker
+        find->ops = vfs_ops[FS_TYPE_FAT32];
 
         *buffer = find;
         kfree(entries.entries);
@@ -53,7 +53,7 @@ int fat32_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode
 struct vfs_dir* fat32_vfs_opendir(struct vfs_inode* inode) {
     struct vfs_dir* dir = kmalloc(sizeof(struct vfs_dir));
 
-    u32 son_cluster = fat32_next_cluster(((struct drive_fs*)inode->fs->reserved)->drive, ((struct drive_file_t*)inode->reserved)->userdata1, inode->ino);
+    u32 son_cluster = fat32_next_cluster(((struct filesystem*)inode->fs->reserved)->drive, ((struct filesystem_file*)inode->reserved)->userdata1, inode->ino);
 
     dir->inode = inode;
     dir->current = vfs_inode_create(inode->fs, son_cluster);

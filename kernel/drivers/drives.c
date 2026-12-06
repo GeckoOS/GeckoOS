@@ -19,6 +19,7 @@
 	its partitions
 */
 
+static char sysname[10];
 struct kdrive* drives[32];
 
 #define IS_MBR(sector) (sector[510] == 0x55 && sector[511] == 0xAA)
@@ -81,8 +82,9 @@ corrupted:
 	Loads GPT partitions
 */
 static int load_gpt_parameters(struct kdrive *drive) {
-	static char sysname[10];
 	struct partition disk_partitions[128];
+	memset(disk_partitions, 0, sizeof(disk_partitions));
+
 	struct partition* partition_pointer;
 	u8 disk_partitions_count = 0;
 
@@ -100,6 +102,7 @@ static int load_gpt_parameters(struct kdrive *drive) {
 		return retval;
 
 	extra_info = kmalloc(sizeof(struct gpt_info));
+	// TODO: Memory check
 	extra_info->guid = header.guid;
 
 	drive->partitions.info = extra_info;
@@ -124,22 +127,30 @@ static int load_gpt_parameters(struct kdrive *drive) {
 
 			// TODO: Check partitions array entries CRC32
 			partition_pointer->lba = partition->lba_start;
-			partition_pointer->size = partition->lba_start - partition->lba_end;
+			partition_pointer->size = (partition->lba_end - partition->lba_start) + 1;
 
 			partition_pointer->flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
+			partition_pointer->flags |= (partition->flags & (1L << 62)) >> 59; // Check the Hidden bit
+			partition_pointer->flags |= !((partition->flags & (1L << 63)) >> 58); // Check the Automount bit
 			partition_pointer->flags |= (partition->flags & (1L << 1)) << 1; // Check the Legacy BIOS Bootable bit
 			#ifdef DEBUG
 				if (partition_pointer->flags & (1L << 60))
 					dprintf("partition is read only\n");
+				if (partition_pointer->flags & (1L << 62))
+					dprintf("partition has the hidden bit\n");
+				if (partition_pointer->flags & (1L << 63))
+					dprintf("partition has the not automount bit\n");
 				if (partition_pointer->flags & (1L << 2))
 					dprintf("partition has the legacy bios bootable bit\n");
 			#endif
 
 			partition_pointer->gpt = kmalloc(sizeof(struct gpt_partition_extra));
+			// TODO: Memory check
 			partition_pointer->gpt->type = partition->type_guid;
 			partition_pointer->gpt->guid = partition->guid;
 			
 			partition_pointer->gpt->name = kmalloc(partition_name_size); // partition->partition_name is UTF16 (we want UTF8)
+			// TODO: Memory check
 			memset(partition_pointer->gpt->name, 0, partition_name_size);
 
 			#if 0 // TODO: Convert UTF16 to something that we can fucking read
@@ -153,15 +164,25 @@ static int load_gpt_parameters(struct kdrive *drive) {
 				#endif
 			#endif
 
-			npf_snprintf(sysname, 10, "gp%x", disk_partitions_count);
+			npf_snprintf(sysname, 10, "gp%x", disk_partitions_count); // GPT Partition
 			partition_pointer->sysname = strdup(sysname);
 			disk_partitions_count++;
 		}
 	}
+	if (disk_partitions_count == 0) { // GPT disk dosen't have partitions, use the whole disk
+		npf_snprintf(sysname, 10, "gwp%x", disk_partitions_count); // Partition Whole Partition
+		disk_partitions[0].sysname = strdup(sysname);
+		disk_partitions[0].size = drive->size_in_sectors;
+		disk_partitions[0].lba = 34; // After the partitions
+
+		disk_partitions_count++;
+	}
+
 	kfree(partitions);
 
 	u64 s = sizeof(struct partition) * disk_partitions_count;
 	drive->partitions.partitions = kmalloc(s);
+	// TODO: Memory check
 	drive->partitions.count = disk_partitions_count;
 	memcpy(drive->partitions.partitions, disk_partitions, s);
 
@@ -172,7 +193,6 @@ static int load_gpt_parameters(struct kdrive *drive) {
 	Loads MBR partitions
 */
 static int load_mbr_parameters(struct kdrive *drive) {
-	static char sysname[10];
 	mbr_t mbr_partitions;
 
 	memcpy(mbr_partitions, drive->sector_buffer + 446, sizeof(mbr_partitions));
@@ -189,16 +209,17 @@ static int load_mbr_parameters(struct kdrive *drive) {
 
 		drive->partitions.partitions[i].lba = mbr_partitions->lba;
 		drive->partitions.partitions[i].size = mbr_partitions->size;
+		drive->partitions.partitions[i].flags |= (mbr_partitions->flags & (1 << 7)) >> 5; // Check the Legacy BIOS Bootable bit
 
 		npf_snprintf(sysname, 10, "mp%x", i);
-		drive->partitions.partitions[0].sysname = strdup(sysname);
+		drive->partitions.partitions[i].sysname = strdup(sysname);
 	}
 
 	if (drive->partitions.count == 0) { // If the disk dosen't have partitions, use the whole disk as the partition
 		drive->partitions.count++;
 
 		drive->partitions.partitions[0].size = drive->size_in_sectors;
-		drive->partitions.partitions[0].sysname = strdup("mwp0");
+		drive->partitions.partitions[0].sysname = strdup("mwp0"); // MBR Whole Partition
 	}
 
 	return 0;
@@ -211,6 +232,9 @@ static int load_raw_parameters(struct kdrive *drive) {
 	drive->partitions.partitions = kmalloc(sizeof(struct partition));
 	drive->partitions.partitions[0].lba  = 0;
 	drive->partitions.partitions[0].size = drive->size_in_sectors;
+
+	npf_snprintf(sysname, 10, "rp%x", 0); // RAW Partition
+	drive->partitions.partitions[0].sysname = strdup(sysname);
 
 	return 0;
 }
@@ -260,12 +284,12 @@ static int load_parameters( struct kdrive *drive )
 			return retval;
 		}
 
-		dprintf("disk has %d partitions\n", drive->partitions.count);
+		dprintf("disk has %d partitions and is %d\n", drive->partitions.count, drive->partitions.type);
 	#endif
 
 	// Now identify the filesystem of every partition
 	for (int i = 0; i< drive->partitions.count; i++)
-		drive->partitions.partitions[i].fs_type = identify_fs_type(drive, &drive->partitions.partitions[i]);
+		drive->partitions.partitions[i].fs_driver = identify_fs_type(drive, &drive->partitions.partitions[i]);
 
 	return retval;
 };

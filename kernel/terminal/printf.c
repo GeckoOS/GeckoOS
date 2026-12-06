@@ -1,5 +1,5 @@
 #include <drivers/clock/lapic.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <drivers/serial.h>
 #define NANOPRINTF_IMPLEMENTATION
 #include <drivers/vga.h>

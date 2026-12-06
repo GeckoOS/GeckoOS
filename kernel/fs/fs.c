@@ -48,41 +48,37 @@ identify:
     return ret;
 }
 
-struct drive_fs *fs_partition_open(struct kdrive *drive, struct partition *partition)
+struct filesystem *fs_partition_open(struct kdrive *drive, struct partition *partition)
 {
-    if (!partition->fs_type) {
+    if (!partition->fs_driver) {
         #ifdef DEBUG
             dprintf("invalid partition\n");
         #endif
         return NULL;
     }
 
-    if (!partition->fs_type->driver) {
+    if (!partition->fs_driver->driver) {
         printf("There is no driver associated with this filesystem (filesystem not supported)\n");
         #ifdef DEBUG
-            dprintf("unsupported filesystem: %d\n", partition->fs_type->type);
+            dprintf("unsupported filesystem: %d\n", partition->fs_driver->type);
         #endif
 
         return NULL;
     }
-    if (!partition->fs_type->type) {
+    if (!partition->fs_driver->type) {
         printf("There is no filesystem in this partition\n");
         return NULL;
     }
 
-    struct drive_fs* ret = partition->fs_type->driver(drive, partition);
-    ret->fs_type = partition->fs_type->type;
-    ret->vfs_ops = ret->fs_type - 1;
-
+    struct filesystem* ret = partition->fs_driver->driver(drive, partition);
+    ret->fs_type = partition->fs_driver->type;
     partition->fs = ret;
 
 	return ret;
 }
 
-
-
 int fsmount(struct kdrive* d) {
-    struct partition* partition;
+    struct partition* partition = NULL;
     for (int i = 0; i < d->partitions.count; i++) {
         if (IS_PARTITION_READ_ONLY((&d->partitions.partitions[i])) && IS_PARTITION_FORCE_WRITING((&d->partitions.partitions[i])))
             continue;
@@ -91,10 +87,17 @@ int fsmount(struct kdrive* d) {
         partition = &d->partitions.partitions[i];
         if (d->partitions.partitions[i].fs) break;
     }
-
-    if (!partition->fs) {
+    if (!partition) {
         set_printf_color(VGA_COLOR_RED);
-            printf("Filesystem mount failed. %s is an invalid FAT32 drive\n", d->sysname);
+            printf("Filesystem mount failed. No partition available\n");
+        set_printf_color(VGA_COLOR_WHITE);
+
+        return -1;
+    }
+
+    if (!partition->fs || partition->fs->fs_type == FS_TYPE_NA) {
+        set_printf_color(VGA_COLOR_RED);
+            printf("Filesystem mount failed\n");
         set_printf_color(VGA_COLOR_WHITE);
 
         return -1;

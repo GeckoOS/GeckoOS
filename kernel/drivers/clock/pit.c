@@ -1,4 +1,4 @@
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <gk/io.h>
 #include <arch/x86_64/irq.h>
 #include <scheduler/process.h>

@@ -4,7 +4,7 @@
 #include <sys/types.h>
 #include <partition/partition.h>
 
-#define DRIVE_SET_ERROR(drive, error) drive->flags |= (error << 1)
+#define DRIVE_SET_ERROR(drive, error) drive->flags |= ((error & 0xFF) << 1)
 
 #define ERR_CORRUPT_HEADER 1
 
@@ -32,7 +32,7 @@ struct kdrive
 		BIT     REASON
 
 		0	    Disabled
-		2 - 9   Error value (0 when no errors)
+		1 - 9   Error value (0 when no errors)
 	*/
 
 	u8 sector_buffer[512];

@@ -9,8 +9,8 @@
 #include <string.h>
 #include <terminal/printf.h>
 #include <arch/x86_64/irq.h>
-#include <drivers/pit.h>
-#include <drivers/hpet.h>
+#include <drivers/clock/pit.h>
+#include <drivers/clock/hpet.h>
 
 struct acpi* global_acpi;
 

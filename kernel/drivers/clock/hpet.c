@@ -1,4 +1,4 @@
-#include <drivers/hpet.h>
+#include <drivers/clock/hpet.h>
 #include <terminal/printf.h>
 #include <mem/paging.h>
 #include <mem/mmu.h>
@@ -27,7 +27,6 @@
 #define HPET_Tn_CMP(n)		(0x108 + 0x20 * n)
 #define HPET_Tn_ROUTE(n)	(0x110 + 0x20 * n)
 
-
 struct hpet_base {
     u64 cfg_boot;
     u64 frec;
@@ -49,7 +48,7 @@ struct hpet_timer {
 
     u32 bits32 : 1; // Is it 32 Bits?
     u32 force_bits32 : 1; // Is it forced to be in 32 Bits?
-    u32 periodic_capable : 1;
+    u32 periodic_capable : 1; // Is it periodic capable?
 };
 
 static volatile u64* hpet_base_address;
@@ -92,6 +91,7 @@ static void hpet_timer_set_one_shot(struct hpet_timer* timer) {
 
 void hpet_init(struct hpet* hpet) {
     struct hpet_base* base = kmalloc(sizeof(struct hpet_base));
+    // TODO: Memory check
     u64 hpet_freq;
     u64 cfg;
     u32 period;
@@ -115,6 +115,7 @@ void hpet_init(struct hpet* hpet) {
     // Alloc the mem for the timers array
     base->timers_count = channels;
     base->timers = kmalloc(sizeof(struct hpet_timer) * base->timers_count);
+    // TODO: Memory check
 
     // Sanitize global configuration
     cfg = hpet_readq(CONFIGURATION);

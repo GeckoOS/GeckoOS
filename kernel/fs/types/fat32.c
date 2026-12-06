@@ -295,7 +295,7 @@ static u32 fat32_get_cluster(struct kdrive *drive, FAT32_Volume *pvol, u32 first
     return cluster;
 }
 
-size_t fat32_write_file(struct drive_file_t* file, size_t offset, const u8 *content, size_t len) {
+size_t fat32_write_file(struct filesystem_file* file, size_t offset, const u8 *content, size_t len) {
     RO_MACRO(file->fs);
 
     struct kdrive *drive = file->fs->drive;
@@ -431,7 +431,7 @@ static int dir_search_cb(FAT32_DirEntry *e, u32 lba,
     return 0;
 }
 
-int fat32_create_file(struct drive_fs *fs, u32 dir_cluster, char *name,
+int fat32_create_file(struct filesystem *fs, u32 dir_cluster, char *name,
                        const u8 *content, size_t len)
 {
     RO_MACRO(fs)
@@ -468,7 +468,7 @@ int fat32_create_file(struct drive_fs *fs, u32 dir_cluster, char *name,
     return fat32_write_dir_entry(drive, ctx.found_lba, ctx.found_idx, &entry);
 }
 
-int fat32_delete_file(struct drive_fs *fs, char *name)
+int fat32_delete_file(struct filesystem *fs, char *name)
 {
     RO_MACRO(fs)
 
@@ -496,7 +496,7 @@ int fat32_delete_file(struct drive_fs *fs, char *name)
 }
 
 //ember2819
-int fat32_mkdir(struct drive_fs *fs, u32 dir_cluster, const char *name)
+int fat32_mkdir(struct filesystem *fs, u32 dir_cluster, const char *name)
 {
     RO_MACRO(fs)
 
@@ -524,7 +524,7 @@ int fat32_mkdir(struct drive_fs *fs, u32 dir_cluster, const char *name)
     return fat32_write_dir_entry(drive, ctx.found_lba, ctx.found_idx, &entry);
 }
 
-void fat32_print_info(struct drive_fs *fs, u8 color)
+void fat32_print_info(struct filesystem *fs, u8 color)
 {
     FAT32_Volume *v = (FAT32_Volume *)fs->userdata1;
     
@@ -543,9 +543,9 @@ void fat32_print_info(struct drive_fs *fs, u8 color)
 
 typedef struct {
     FAT32_Volume   *pvol;
-    struct drive_fs *fs;
+    struct filesystem *fs;
     size_t count;
-    drive_entry_t *entries;
+    filesystem_entry *entries;
     size_t idx;
     int counting; // 1 = first pass (count), 0 = second pass (fill)
 } EnumCtx;
@@ -564,7 +564,7 @@ static int enum_count_cb(FAT32_DirEntry *e, u32 lba,
     return 0;
 }
 
-static struct fs_entries_t fat32_fs_get_dir_entries(struct drive_dir_t* dir) { return fat32_get_dir_entries(dir->fs, dir->userdata2); }
+static struct filesystem_entries fat32_fs_get_dir_entries(struct filesystem_dir* dir) { return fat32_get_dir_entries(dir->fs, dir->userdata2); }
 
 static int enum_fill_cb(FAT32_DirEntry *e, u32 lba,
                          u32 idx_in_sec, void *ctx_raw)
@@ -577,7 +577,7 @@ static int enum_fill_cb(FAT32_DirEntry *e, u32 lba,
     if (e->attributes & FAT32_ATTR_VOLUME_ID) return 0;
     if ((e->attributes & FAT32_ATTR_LFN) == FAT32_ATTR_LFN) return 0;
 
-    drive_entry_t *entry = &ctx->entries[ctx->idx];
+    filesystem_entry *entry = &ctx->entries[ctx->idx];
     u32 cluster = ((u32)e->first_cluster_high << 16) | e->first_cluster_low;
 
     if (e->attributes & FAT32_ATTR_DIRECTORY) {
@@ -602,10 +602,10 @@ static int enum_fill_cb(FAT32_DirEntry *e, u32 lba,
     return 0;
 }
 
-struct fs_entries_t fat32_get_dir_entries(struct drive_fs *fs, u32 dir_cluster)
+struct filesystem_entries fat32_get_dir_entries(struct filesystem *fs, u32 dir_cluster)
 {
     FAT32_Volume *pvol = (FAT32_Volume *)fs->userdata1;
-    struct fs_entries_t result;
+    struct filesystem_entries result;
     result.count   = 0;
     result.entries = 0;
 
@@ -621,8 +621,8 @@ struct fs_entries_t fat32_get_dir_entries(struct drive_fs *fs, u32 dir_cluster)
 
     if (ctx.count == 0) return result;
 
-    ctx.entries  = kmalloc(ctx.count * sizeof(drive_entry_t));
-    memset(ctx.entries, 0, ctx.count * sizeof(drive_entry_t));
+    ctx.entries  = kmalloc(ctx.count * sizeof(filesystem_entry));
+    memset(ctx.entries, 0, ctx.count * sizeof(filesystem_entry));
     ctx.idx      = 0;
     ctx.counting = 0;
 
@@ -634,12 +634,12 @@ struct fs_entries_t fat32_get_dir_entries(struct drive_fs *fs, u32 dir_cluster)
     return result;
 }
 
-static struct fs_entries_t fat32_get_root_entries(struct drive_fs *fs)
+static struct filesystem_entries fat32_get_root_entries(struct filesystem *fs)
 {
     return fat32_get_dir_entries(fs, fs->root_dir.userdata2);
 }
 
-struct drive_fs *fat32_drive_open(struct kdrive *drive,
+struct filesystem *fat32_drive_open(struct kdrive *drive,
                                      struct partition *partition)
 {
     FAT32_Volume volume;
@@ -672,7 +672,7 @@ struct drive_fs *fat32_drive_open(struct kdrive *drive,
     volume.total_sectors   = volume.bpb.total_sectors_32; // always non-zero for FAT32
     volume.mounted         = 1;
 
-    struct drive_fs *filesystem = kmalloc(sizeof(struct drive_fs));
+    struct filesystem *filesystem = kmalloc(sizeof(struct filesystem));
     FAT32_Volume      *pvolume    = kmalloc(sizeof(FAT32_Volume));
     memcpy(pvolume, &volume, sizeof(FAT32_Volume));
 
@@ -695,7 +695,7 @@ error:
     return NULL;
 }
 
-struct drive_fs *fat32_drive_close(struct drive_fs *fs)
+struct filesystem *fat32_drive_close(struct filesystem *fs)
 {
     kfree(fs->drive);
     kfree(fs->userdata1);
@@ -703,7 +703,7 @@ struct drive_fs *fat32_drive_close(struct drive_fs *fs)
     return fs;
 }
 
-size_t fat32_file_read(struct drive_file_t* file, u32 offset, size_t len, u8 *buf)
+size_t fat32_file_read(struct filesystem_file* file, u32 offset, size_t len, u8 *buf)
 {
     FAT32_Volume *pvol   = (FAT32_Volume *)file->userdata1;
     size_t cluster_size  = (size_t)pvol->bpb.bytes_per_sector *

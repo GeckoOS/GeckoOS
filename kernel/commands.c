@@ -3,7 +3,7 @@
 #include <drivers/hid/keyboard.h>
 #include <drivers/hid/keyboard_scancode.h>
 #include <drivers/input.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <drivers/usb.h>
 #include <fs/vfs.h>
 #include <scheduler/process.h>
@@ -276,7 +276,7 @@ static void cmd_fsmount(u8 color) {
 }
 
 static void cmd_ls(u8 color) {
-    struct fs_entries_t entries;
+    struct filesystem_entries entries;
     int i;
     printc("\n", color);
     if (!get_kdrive(0)->partitions.partitions->fs) { printf("Not mounted\n"); return; }
@@ -434,7 +434,7 @@ static void cmd_mv(u8 color) {
     input(dst, 32, color);
     printc("\n", color);
 
-    struct fs_entries_t entries = fs[actual_fs]->root_dir.get_entries(&fs[actual_fs]->root_dir);
+    struct filesystem_entries entries = fs[actual_fs]->root_dir.get_entries(&fs[actual_fs]->root_dir);
     int found = -1;
     for (int i = 0; i < (int)entries.count; i++) {
         if (entries.entries[i].type != ENTRY_FILE) continue;
@@ -558,7 +558,7 @@ static void cmd_gk_run_file(const char* filename, u8 color) {
         return;
     }
 
-    struct fs_entries_t entries = fs[actual_fs]->root_dir.get_entries(&fs[actual_fs]->root_dir);
+    struct filesystem_entries entries = fs[actual_fs]->root_dir.get_entries(&fs[actual_fs]->root_dir);
 
     int found = -1;
     for (int i = 0; i < (int)entries.count; i++) {

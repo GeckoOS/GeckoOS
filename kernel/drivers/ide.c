@@ -1,5 +1,5 @@
 #include <drivers/drives.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <mem/mmu.h>
 #include <gk/io.h>
 #include <drivers/ide.h>

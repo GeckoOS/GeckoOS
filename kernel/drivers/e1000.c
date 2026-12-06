@@ -6,7 +6,7 @@
 #include <sys/std.h>
 #include <drivers/vga.h>
 #include <terminal/printf.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 
 #define E1000_BAR 0
 
