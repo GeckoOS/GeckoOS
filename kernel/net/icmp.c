@@ -34,9 +34,12 @@ static u16 icmp_checksum(void *data, u16 len) {
 void icmp_handle(u32 src_ip, u8 *data, u16 len) {
     icmp_header_t *icmp = (icmp_header_t *)data;
 
+    if (len < sizeof(icmp_header_t)) return;
+
     if (icmp->type == ICMP_ECHO_REQUEST) {
         u16 payload_len = len - sizeof(icmp_header_t);
         static u8 reply_buf[1024];
+        if (payload_len > sizeof(reply_buf) - sizeof(icmp_header_t)) return;
 
         icmp_header_t *reply = (icmp_header_t *)reply_buf;
         reply->type       = ICMP_ECHO_REPLY;

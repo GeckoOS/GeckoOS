@@ -11,17 +11,32 @@ void *memcpy(void *dest, const void *src, unsigned long n) {
 }
 
 void *memmove(void *dest, const void *src, unsigned long n) {
-    asm volatile("rep movsb" : : "D"(dest), "S"(src), "c"(n));
+    unsigned char *d = dest;
+    const unsigned char *s = src;
+
+    if (d == s || !n)
+        return dest;
+
+    if (d < s || d >= s + n) {
+        // No harmful overlap, copy forwards
+        void *di = d; const void *si = s; unsigned long c = n;
+        asm volatile("rep movsb" : "+D"(di), "+S"(si), "+c"(c) : : "memory");
+    } else {
+        // dest overlaps the end of src, copy backwards
+        while (n--)
+            d[n] = s[n];
+    }
     return dest;
 }
 
 void *memset(void *dest, int val, unsigned long n) {
-    asm volatile("rep stosb" : : "D"(dest), "c"(n), "a"(val));
+    void *d = dest;
+    asm volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(val) : "memory");
     return dest;
 }
 
 size_t strlen(const char *ptr) {
-    int i = 0;
+    size_t i = 0;
     while (ptr[i]) i++;
     return i;
 }
@@ -112,21 +127,25 @@ char *strtok(char *restrict str, const char *restrict delim) {
  
 
 char* strncpy(char *restrict dst, const char *restrict src, size_t siz) {
-    while (siz--) *dst++ = *src++;
-    return dst;
+    char *ret = dst;
+    // Stop reading src at its terminator and pad the rest with zeroes (like the standard one)
+    while (siz && *src) { *dst++ = *src++; siz--; }
+    while (siz--) *dst++ = 0;
+    return ret;
 }
 
 char* strcpy(char *restrict dst, const char *restrict src) {
+    char *ret = dst;
     while ((*dst++ = *src++));
-    return dst;
+    return ret;
 }
 
 char *strchr(const char *s, int c) {
-    while(*s) {
-        if(*s == c) break;
+    while (*s) {
+        if (*s == (char)c) return (char *)s;
         s++;
     }
-    return (char *)s;
+    return (char)c == 0 ? (char *)s : NULL;
 }
 
 char *strrchr(const char *s, int c) {
@@ -143,7 +162,8 @@ char *strrchr(const char *s, int c) {
 
 char* strdup(const char* str) {
     u64 s = strlen(str);
-    char* ret = kmalloc(s);
+    char* ret = kmalloc(s + 1); // + 1 for the terminator
+    if (!ret) return NULL;
     memcpy(ret, str, s);
     ret[s] = 0;
     return ret;

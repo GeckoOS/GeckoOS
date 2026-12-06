@@ -135,9 +135,9 @@ void mouse_handler(registers_t *r)
         g_mouse_x_pos = 0;
     if (g_mouse_y_pos < 0)
         g_mouse_y_pos = 0;
-    if (g_mouse_x_pos > VGA_TEXT_WIDTH)
+    if (g_mouse_x_pos >= VGA_TEXT_WIDTH) // == WIDTH was let through (one past the last column)
         g_mouse_x_pos = VGA_TEXT_WIDTH - 1;
-    if (g_mouse_y_pos > VGA_TEXT_HEIGHT)
+    if (g_mouse_y_pos >= VGA_TEXT_HEIGHT)
         g_mouse_y_pos = VGA_TEXT_HEIGHT - 1;
 
     mouse_cycle = 0;
@@ -159,7 +159,8 @@ void mouse_handler(registers_t *r)
     } else {
         printf("No callback registered\n");
     }
-    lapic_write(LAPIC_REG_EOI, 0);
+    // No EOI here: apic_irq_handler/nonapic_irq_handler already send it (and without an
+    // APIC this wrote through a NULL lapic pointer)
 }
 
 /**

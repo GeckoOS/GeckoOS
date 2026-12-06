@@ -29,13 +29,17 @@ void start_pit_timer(u32 frequency) {
 
 unsigned read_pit_count(void) {
 	unsigned count = 0;
-	
-	cli();
+	u64 flags;
+
+	// Save the interrupt flag instead of leaving interrupts disabled forever
+	asm volatile("pushfq; pop %0; cli" : "=r"(flags) : : "memory");
 	
 	outb(0x43, 0b0000000);
 	
 	count = inb(0x40);
 	count |= inb(0x40) << 8;
+
+	if (flags & 0x200) sti();
 	
 	return count;
 }

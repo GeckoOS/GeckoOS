@@ -36,9 +36,13 @@ void fs_free_entries(struct fs_entries_t *entries) {
 
 int fsmount(struct kdrive_t* d) {
     int i = 0;
-    while (i < 16) {
-        if (fss[i++]) continue;
-        break;
+    while (i < 16 && fss[i]) // First free slot (the old loop skipped it by one)
+        i++;
+    if (i >= 16) return -1;
+
+    if (!d->partitions.partitions || d->partitions.count == 0) {
+        printf("Filesystem mount failed. %s has no partitions\n", d->sysname);
+        return -1;
     }
 
     d->fs = fss[i] = fs_partition_open(d, &d->partitions.partitions[0]);
@@ -47,12 +51,15 @@ int fsmount(struct kdrive_t* d) {
             printf("Filesystem mount failed. %s is an invalid FAT32 drive\n", d->sysname);
         set_printf_color(VGA_COLOR_WHITE);
 
-        kfree(d->partitions.partitions);
+        // The partition table still belongs to the drive (other commands use it), don't free it
         return -1;
     }
     printf("Filesystem mounted successfully with %s:%s.\n\n", d->sysname, d->partitions.partitions->sysname ? d->partitions.partitions->sysname : "N/A");
     memcpy(fss[i]->volume_name, d->sysname, sizeof(d->sysname));
-    actual_fs = i;
+
+    // Keep the first mounted filesystem as the active one
+    if (!fss[actual_fs] || actual_fs == i)
+        actual_fs = i;
 
     return 0;
 }

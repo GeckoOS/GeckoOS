@@ -6,7 +6,7 @@ isr_t interrupt_handlers[256];
 
 extern void kmain();
 void ud_exception_handler(registers_t* regs) {
-    printf("Exception UD\nInvalid Opcode: 0x%x in 0x%llu\nJumping back to main function...\n", *(u8*)regs->rip, regs->rip);
+    printf("Exception UD\nInvalid Opcode: 0x%x in 0x%llx\nJumping back to main function...\n", *(u8*)regs->rip, regs->rip);
     asm volatile(
         "mov %0, %%rax\n"
         "jmpq *%%rax"
@@ -50,9 +50,10 @@ void isr_handler(registers_t *regs) {
     if (handler) {
         handler(regs);
     } else {
-        char check = regs->int_no > 21;
-        printf("INTERRUPTION int_no=%d err_code=%d %s\n", regs->int_no, regs->err_code,
-            check > 21 ? "" : interrupt_string_table[regs->int_no]);
+        // check used to be 0/1 and was compared against 21, so int_no 22-31 read past the table
+        int known = regs->int_no < sizeof(interrupt_string_table) / sizeof(interrupt_string_table[0]);
+        printf("INTERRUPTION int_no=%llu err_code=%llu %s\n", (u64)regs->int_no, (u64)regs->err_code,
+            known ? interrupt_string_table[regs->int_no] : "");
         if (regs->int_no == 13) for(;;);
     }
 }

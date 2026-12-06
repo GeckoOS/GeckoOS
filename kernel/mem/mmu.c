@@ -13,7 +13,7 @@ void kalloc_init(u64 start, u64 size) {
     heap_end = heap_ptr + size;
 
     head = (header_t*)heap_ptr;
-    head->size = size;
+    head->size = size - sizeof(header_t); // The header itself lives in the region
     head->free = 1;
     head->next = NULL;
 
@@ -67,7 +67,19 @@ void kfree(void *p) {
 
     header_t* header = p - sizeof(header_t);
     header->free = 1;
+
+    // Merge adjacent free blocks so the heap doesn't fragment forever
+    for (header_t* cur = head; cur; cur = cur->next) {
+        while (cur->free && cur->next && cur->next->free &&
+               (char*)(cur + 1) + cur->size == (char*)cur->next) {
+            cur->size += sizeof(header_t) + cur->next->size;
+            cur->next  = cur->next->next;
+        }
+    }
 }
+
+void* get_kalloc_end()
+    { return heap_end; }
 
 #ifdef DEBUG
     void dump_heap() {
@@ -76,7 +88,7 @@ void kfree(void *p) {
         header_t* curl = head;
 
         while (curl) {
-            debug_printf(NULL, "block; {address: 0x%p, size: %llu, free: %d}\n\r", curl, curl->size, curl->free);
+            debug_printf(NULL, "block; {address: %p, size: %llu, free: %d}\n\r", curl, curl->size, curl->free);
 
             curl = curl->next;
         }

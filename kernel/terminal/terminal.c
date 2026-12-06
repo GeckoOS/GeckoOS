@@ -21,6 +21,39 @@ static u32 cursor_x = 0;
 static u32 fb_cols;
 static u32 fb_rows;
 
+// These used to be static definitions in terminal.h (one private copy per file that included it)
+static unsigned char history_entries[HISTORY_SIZE][512];
+static u16 console_history[SCROLLBACK_LINES][VGA_TEXT_WIDTH]; // console history
+static int total_lines  = 0; // total lines in history
+static int viewport_top = 0; // first history line shown on screen
+static cursor_t cursor  = {-1, -1, 0, 0};
+
+static void history_push(unsigned char *buf);
+
+static u32 visible_cols(void)
+    { return fb_cols < VGA_TEXT_WIDTH ? fb_cols : VGA_TEXT_WIDTH; }
+
+/*
+    Moves to the next history line. When the scrollback is full the oldest line
+    is dropped (before, the last line was overwritten over and over again)
+*/
+static void next_line(u8 color)
+{
+    total_lines++;
+    if (total_lines >= SCROLLBACK_LINES) {
+        for (int y = 1; y < SCROLLBACK_LINES; y++)
+            for (int x = 0; x < VGA_TEXT_WIDTH; x++)
+                console_history[y - 1][x] = console_history[y][x];
+        for (int x = 0; x < VGA_TEXT_WIDTH; x++)
+            console_history[SCROLLBACK_LINES - 1][x] = vga_entry(' ', color);
+
+        total_lines = SCROLLBACK_LINES - 1;
+        if (viewport_top > 0) viewport_top--;
+        render_viewport();
+    }
+}
+
+
 static void fb_update_dims(void)
 {
     fb_cols = g_fb_width / FONT_WIDTH;
@@ -105,9 +138,7 @@ void putchar(char c, u8 color)
                 console_history[total_lines][k] = vga_entry(' ', color);
             
             cursor_x = 0;
-            total_lines++;
-            if (total_lines >= SCROLLBACK_LINES)
-                total_lines = SCROLLBACK_LINES - 1;
+            next_line(color);
 
             break;
         }
@@ -139,9 +170,7 @@ void putchar(char c, u8 color)
     /* Word-wrap */
     if (cursor_x >= fb_cols) {
         cursor_x = 0;
-        total_lines++;
-        if (total_lines >= SCROLLBACK_LINES)
-            total_lines = SCROLLBACK_LINES - 1;
+        next_line(color);
     }
 
     /* Compute the screen row this character belongs to */
@@ -189,7 +218,7 @@ void printc(char *data, u8 COLOR)
 void render_viewport()
 {
     for (size_t y = 0; y < fb_rows && (size_t)(viewport_top + y) < SCROLLBACK_LINES; y++) {
-        for (size_t x = 0; x < fb_cols; x++) {
+        for (size_t x = 0; x < visible_cols(); x++) { // A history row is only VGA_TEXT_WIDTH wide
             u16 entry = console_history[viewport_top + y][x];
             char c = (char)(entry & 0xFF);
             u8 color = (u8)(entry >> 8);
@@ -270,7 +299,7 @@ void input(unsigned char *buff, size_t buffer_size, u8 color)
         if (sc == PS2_KEY_UP || sc == PS2_KEY_DOWN) {
             if (sc == PS2_KEY_UP && browse_idx == 0) {
                 size_t k;
-                for (k = 0; k < buff_count; k++) {
+                for (k = 0; k < buff_count && k < sizeof(saved_input) - 1; k++) {
                     saved_input[k] = buff[k];
                 }
                 saved_input[k] = '\0';
@@ -295,7 +324,7 @@ void input(unsigned char *buff, size_t buffer_size, u8 color)
                 size_t abs_col   = start_x + k;
                 size_t hist_line = start_line + abs_col / fb_cols;
                 size_t hist_col  = abs_col % fb_cols;
-                if (hist_col < VGA_TEXT_WIDTH)
+                if (hist_col < VGA_TEXT_WIDTH && hist_line < SCROLLBACK_LINES)
                     console_history[hist_line][hist_col] = vga_entry(' ', color);
             }
             cursor_x    = start_x;
@@ -362,6 +391,13 @@ void get_mouse_event(mouse_event_data_t md)
 
 void draw_cursor(int x, int y, int visible)
 {
+    // Keep the mouse cursor inside the screen and the history buffer
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (visible_cols() && (u32)x >= visible_cols()) x = visible_cols() - 1;
+    if (fb_rows && (u32)y >= fb_rows) y = fb_rows - 1;
+    if (viewport_top + y >= SCROLLBACK_LINES) y = SCROLLBACK_LINES - 1 - viewport_top;
+
     if (visible) {
         if (cursor.is_drawn) {
             u32 old_cx = cursor.x;

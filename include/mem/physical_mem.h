@@ -12,6 +12,7 @@ void set_block(u32 bit);
 void *allocate_blocks(u32 num_blocks);
 
 void deinitialize_memory_region(u64 base_address, u64 size);
+u64 pmm_reserved_end(void); // First address after the kernel image and the PMM bitmap
 
 void initialize_memory_manager_from_mbi(u64 mbi_addr);
 

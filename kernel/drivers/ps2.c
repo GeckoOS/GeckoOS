@@ -17,10 +17,11 @@
 bool has_ps2mouse_support = false; // this means dual channel
 
 void ps2_clear_input_buffer_status() {
-    u8 ps2_sts = inb(PS2_CMD_PORT);
-    if (ps2_sts & (1 << 1)) // If the Input buffer status is set (full), clear it
-        outb(PS2_CMD_PORT, ps2_sts | 1);
-    inb(PS2_DATA_PORT);
+    // Drain pending output bytes. (Writing the status back to the command port sent the
+    // controller a random command.)
+    int timeout = 64;
+    while ((inb(PS2_CMD_PORT) & 1) && --timeout)
+        inb(PS2_DATA_PORT);
 }
 
 bool test_ps2_controller() {
@@ -44,7 +45,7 @@ void disable_ps2_configuration_bytes(u8 bytes) {
     u8 config_byte = inb(PS2_DATA_PORT);
 
     outb(PS2_CMD_PORT, 0x60);
-    outb(PS2_CMD_PORT, config_byte & ~bytes);
+    outb(PS2_DATA_PORT, config_byte & ~bytes); // The new byte goes to the data port
 }
 void enable_ps2_configuration_bytes(u8 bytes) {
     ps2_clear_input_buffer_status();
@@ -53,7 +54,7 @@ void enable_ps2_configuration_bytes(u8 bytes) {
     u8 config_byte = inb(PS2_DATA_PORT);
 
     outb(PS2_CMD_PORT, 0x60);
-    outb(PS2_CMD_PORT, config_byte | bytes);
+    outb(PS2_DATA_PORT, config_byte | bytes); // The new byte goes to the data port
 }
 
 u8 read_ps2_configuration_byte() {
@@ -78,7 +79,7 @@ void enable_ps2_devices() {
     // enable_ps2_configuration_bytes((1 << 0) | (1 << 1) | (1 << 6));
 }
 
-bool ps2_wait(bool type) {
+bool ps2_wait(bool type) { // true when the controller is ready, false on timeout
     int timeout = 500;
     if (!type) while (((inb(PS2_CMD_PORT) & 1) != 1) && --timeout) pit_timer_wait_ms(1);
     else while (((inb(PS2_CMD_PORT) & 2) != 0) && --timeout) pit_timer_wait_ms(1);
@@ -87,15 +88,15 @@ bool ps2_wait(bool type) {
 
 u8 send_ps2_device_byte(u8 byte, bool device) {
     if (device) {
-        if (ps2_wait(true)) return 0x01; // Timeout
+        if (!ps2_wait(true)) return 0x01; // Timeout
         outb(PS2_CMD_PORT, 0xD4);
     }
 
     // Note: Check if the ps2 controller is dual channel before sending bytes to the second device
 
-    if (ps2_wait(true)) return 0x01;
+    if (!ps2_wait(true)) return 0x01;
     outb(PS2_DATA_PORT, byte);
-    if (ps2_wait(false)) return 0x01;
+    if (!ps2_wait(false)) return 0x01;
 
     return inb(PS2_DATA_PORT);
 }
