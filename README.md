@@ -138,7 +138,7 @@ Add your name to the contributors list when you contribute!
 - **Ember2819** (Founder & Manager)
 - DarkThemeGeek
 - TheOtterMonarch
-- Just Pumpkicks
+- Just **Pumpkicks** (Core contributor/maintainer)
 - nfoxers
 - Sifi11 (Founder)
 - Crim (OG)
