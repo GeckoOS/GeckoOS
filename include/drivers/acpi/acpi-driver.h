@@ -3,6 +3,10 @@
 #include <arch/x86_64/isr.h>
 #include <sys/types.h>
 
+// Advanced Configuration and Power Interface (ACPI)
+// Holds the power settings (shutdown, sleep) and
+// the tables which have the LAPIC and IOAPIC addresses
+
 struct acpi_rsdp_v1 {
     char signature[8];
     u8 checksum;
@@ -154,6 +158,7 @@ struct acpi {
     void* acpi_ioapic_base;
 };
 
+// Opens the ACPI tables and stores their data
 struct acpi* acpi_init();
 void acpi_irq_handler(registers_t* regs);
 int acpi_enable(struct acpi* acpi);

@@ -5,60 +5,65 @@
 
 typedef struct {
     char *name;
-    void (*func)(u8 color);
+    void (*func)(char *args, u8 color);
 } Command;
 
 // System
-static void cmd_help(u8 color);
-static void cmd_hello(u8 color);
-static void cmd_contributors(u8 color);
-static void cmd_clear(u8 color);
-static void cmd_version(u8 color);
-static void cmd_chars(u8 color);
-static void cmd_uptime(u8 color);
-static void cmd_meminfo(u8 color);
-static void cmd_lspci(u8 color);
+static void cmd_help(char *args, u8 color);
+static void cmd_hello(char *args, u8 color);
+static void cmd_contributors(char *args, u8 color);
+static void cmd_clear(char *args, u8 color);
+static void cmd_version(char *args, u8 color);
+static void cmd_chars(char *args, u8 color);
+static void cmd_uptime(char *args, u8 color);
+static void cmd_meminfo(char *args, u8 color);
+static void cmd_lspci(char *args, u8 color);
 
 // Keyboard
-static void cmd_setkeyswe(u8 color);
-static void cmd_setkeyus(u8 color);
-static void cmd_setkeyuk(u8 color);
+static void cmd_setkeyswe(char *args, u8 color);
+static void cmd_setkeyus(char *args, u8 color);
+static void cmd_setkeyuk(char *args, u8 color);
 
 // Timer / power
-static void cmd_sleep5(u8 color);
-static void cmd_print_ticks(u8 color);
-static void cmd_reboot(u8 color);
+static void cmd_sleep5(char *args, u8 color);
+static void cmd_print_ticks(char *args, u8 color);
+static void cmd_reboot(char *args, u8 color);
 
 // Scripting
-static void cmd_gk(u8 color);
+static void cmd_gk(char *args, u8 color);
 static void cmd_gk_run_file(const char* filename, u8 color);
 
 // Filesystem
-static void cmd_fsmount(u8 color);
-static void cmd_ls(u8 color);
-static void cmd_cat(u8 color);
-static void cmd_fsinfo(u8 color);
-static void cmd_touch(u8 color);
-static void cmd_rm(u8 color);
-static void cmd_cp(u8 color);
-static void cmd_mv(u8 color);
-static void cmd_mkdir(u8 color);
-static void cmd_echo(u8 color);
-static void cmd_write(u8 color);
-static void cmd_runelf(u8 color);
-static void cmd_showdrives(u8 color);
-static void cmd_mounts(u8 color);
-static void cmd_cd(u8 color);
+static void cmd_fsmount(char *args, u8 color);
+static void cmd_ls(char *args, u8 color);
+static void cmd_cat(char *args, u8 color);
+static void cmd_fsinfo(char *args, u8 color);
+static void cmd_touch(char *args, u8 color);
+static void cmd_rm(char *args, u8 color);
+static void cmd_cp(char *args, u8 color);
+static void cmd_mv(char *args, u8 color);
+static void cmd_mkdir(char *args, u8 color);
+static void cmd_echo(char *args, u8 color);
+static void cmd_write(char *args, u8 color);
+static void cmd_runelf(char *args, u8 color);
+static void cmd_showdrives(char *args, u8 color);
+static void cmd_mounts(char *args, u8 color);
+static void cmd_cd(char *args, u8 color);
 
 // Network
-static void cmd_ping(u8 color);
+static void cmd_ping(char *args, u8 color);
+static void cmd_udpsend(char *args, u8 color);
+static void cmd_dns(char *args, u8 color);
+static void cmd_listhostfiles(char *args, u8 color);
+static void cmd_hostfilesize(char *args, u8 color);
+static void cmd_pullhostfile(char *args, u8 color);
 
 // Processes
-static void cmd_processes(u8 color);
+static void cmd_processes(char *args, u8 color);
 
 // usb
-static void cmd_show_usb(u8 color);
-static void cmd_show_usb_info(u8 color);
+static void cmd_show_usb(char *args, u8 color);
+static void cmd_show_usb_info(char *args, u8 color);
 
 // Dispatcher
 static int streq(unsigned char *a, char *b);

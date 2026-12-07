@@ -35,6 +35,7 @@ void scroll_up();
 void scroll_down();
 
 void reset_writting_pos();
+int terminal_rows(void);
 
 // Ember2819: clear command
 void terminal_clear(u8 color);

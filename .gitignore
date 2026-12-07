@@ -1,3 +1,4 @@
+.DS_Store
 *.o
 *.img
 *.bin
@@ -11,3 +12,7 @@ build/
 Elf
 compile_flags.txt
 ovmf
+Assets/test_elf/test_elf
+server/files
+__pycache__/
+*.pyc

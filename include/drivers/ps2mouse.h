@@ -15,7 +15,7 @@
 #define MOUSE_CMD_RESOLUTION               0xE8
 #define MOUSE_CMD_CMD                      0xD4 //COmmand to ask for writing command response is 0XFA acknowledge byte
 
-#define MOUSE_ACKNOWLEDGE 0xFA
+#define MOUSE_ACKNOWLEDGE 0xFA // Should be read after each command
 
 typedef struct {
     u8 left_button : 1;
@@ -30,7 +30,9 @@ typedef struct {
 
 void mouse_init();
 
+// Get mouse x
 int mouse_getx();
+// Get mouse y
 int mouse_gety();
 
 typedef struct {
@@ -40,7 +42,7 @@ typedef struct {
     u8 event_type; // 0=move, 1=button, 2=scroll
 } mouse_event_data_t;
 
-// intializes the mouse
+// Initializes the mouse: sends the setup commands to the PS/2 command port
 void mouse_init();
 // the handler to be attached at irq 12
 void mouse_handler(registers_t *r);

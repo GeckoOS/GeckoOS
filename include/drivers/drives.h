@@ -13,6 +13,7 @@ struct kdrive_t;
 typedef ssize_t (*kdrive_read_sectors)(struct kdrive_t *drive, u64 lba, size_t count, u8 *buf);
 typedef ssize_t (*kdrive_write_sectors)(struct kdrive_t *drive, u64 lba, size_t count, const u8 *buf);
 
+// Drive struct representation
 struct kdrive_t
 {
 	char name[64];
@@ -40,7 +41,9 @@ struct kdrive_t
 	u8 sector_buffer[512];
 };
 
+// Registers a drive
 void register_kdrive( struct kdrive_t* drive );
+// Gets a certain drive
 struct kdrive_t *get_kdrive( int i );
 
 #endif

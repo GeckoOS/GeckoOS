@@ -38,6 +38,7 @@ void mouse_wait(bool type)
     }
 }
 
+// Writes mouse data to the port and waits for the acknowledge
 u8 mouse_write(u8 data)
 {
     // sending write command
@@ -54,6 +55,7 @@ u8 mouse_write(u8 data)
     return ack;
 }
 
+// Reads mouse data from the port, waiting for it to be available
 u8 mouse_read()
 {
     mouse_wait(false);

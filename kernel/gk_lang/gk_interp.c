@@ -237,10 +237,10 @@ static Value eval(GkState* s, int node_idx) {
         line_buf[0] = 0;
 #ifdef GK_HOSTED
         gk_hosted_getline(line_buf, GK_MAX_STR);
-#else
-        input((unsigned char*)line_buf, GK_MAX_STR - 1, TERM_COLOR);
-#endif
         gk_print("\n");
+#else
+        input((unsigned char*)line_buf, GK_MAX_STR - 1, TERM_COLOR); // input() already prints the newline
+#endif
         return val_str(line_buf);
     }
 
