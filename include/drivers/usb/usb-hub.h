@@ -1,0 +1,25 @@
+#pragma once
+
+// Port change bits
+#define USBPORT_STAT_C_PORT_CONNECTION   0
+#define USBPORT_STAT_C_PORT_ENABLE       1
+#define USBPORT_STAT_C_PORT_SUSPEND      2
+#define USBPORT_STAT_C_PORT_OVER_CURRENT 3
+#define USBPORT_STAT_C_PORT_RESET        4
+
+// Port status bits
+#define USBPORT_STAT_CONNECTION   0
+#define USBPORT_STAT_ENABLE       1
+#define USBPORT_STAT_SUSPEND      2
+#define USBPORT_STAT_OVER_CURRENT 3
+#define USBPORT_STAT_RESET        4
+#define USBPORT_STAT_POWER        8
+#define USBPORT_STAT_LOW_SPEED    9
+#define USBPORT_STAT_HIGH_SPEED   10
+#define USBPORT_STAT_TEST         11
+#define USBPORT_STAT_INDICATOR    12
+
+// Port features
+#define USB_PORT_FEAT_POWER   1
+#define USB_PORT_FEAT_RESET   2
+#define USB_PORT_FEAT_SUSPEND 3

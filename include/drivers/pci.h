@@ -1,8 +1,36 @@
 #ifndef PCI_H
 #define PCI_H
 
-#include <stdint.h>
-// a bus
+#include <sys/types.h>
+
+#define PCI_DEV(devfn) ((devfn) >> 3)
+#define PCI_FN(devfn)  ((devfn) & 7)
+
+#define PCI_CLASS_NETWORK   0x02
+#define PCI_CLASS_SBC       0x0C
+
+#define BAR0_OFF 0x10
+#define BAR_SIZE 0x04
+
+#define PCI_HDR_DEV_ILINE_OFFSET 0x3C
+
+/*
+    PCI Drivers return meaning:
+
+    -1: Any error related to the base memory address
+    -2: Any error related to the memory
+    -2: No memory available
+    -3: Timeout
+    -4: DMA Allocation failed
+*/
+
+#define PCI_ERRNO_BAR       1
+#define PCI_ERRNO_MEM       2
+#define PCI_ERRNO_NOMEM     2
+#define PCI_ERRNO_TIMEOUT   3
+#define PCI_ERRNO_DMA       4
+
+// A PCI bus
 struct pci_bus {
     struct pci_bus *parent;
     struct pci_bus *children;
@@ -13,12 +41,11 @@ struct pci_bus {
 
     void *sysdata;
 
-    uint8_t bus;
-    uint8_t primary;
-    uint8_t secondary;
-    uint8_t subordinate;
+    u8 bus;
+    u8 primary;
+    u8 secondary;
+    u8 subordinate;
 };
-typedef struct pci_bus pci_bus_t ;
 
 struct pci_dev {
     struct pci_bus *bus;
@@ -27,98 +54,106 @@ struct pci_dev {
 
     void *sysdata;
 
-    uint32_t devfn;
-    uint16_t vendor;
-    uint16_t device;
-    uint32_t class;
-    uint32_t master : 1;
+    u32 devfn;
+    u16 vendor;
+    u16 device;
+    u32 class;
+    u32 master : 1;
 
-    uint8_t irq;
+    u32 _bus, _slot, _fn;
+    u8 header_type;
+
+    u8  (*readb)(struct pci_dev* dev, u32 reg);
+    u16 (*readw)(struct pci_dev* dev, u32 reg);
+    u32 (*readl)(struct pci_dev* dev, u32 reg);
+    void (*writeb)(struct pci_dev* dev, u32 reg, u8 buff);
+    void (*writew)(struct pci_dev* dev, u32 reg, u16 buff);
+    void (*writel)(struct pci_dev* dev, u32 reg, u32 buff);
+
+    void (*enable_busmastering)(struct pci_dev* dev);
+    void (*enable_memory_space)(struct pci_dev* dev);
+    void (*disable_bios_handle)(struct pci_dev* dev);
+    u8   (*get_intline)(struct pci_dev* dev);
+
+    u32  (*get_base_memory)(struct pci_dev* dev, u8 index);
+    u64  (*get_base_memory_size)(struct pci_dev* dev, u8 index);
 };
-typedef struct pci_dev pci_dev_t;
 
 struct pci_common_hdr {
-    uint16_t vendid;
-    uint16_t devid;
-    uint16_t cmd;
-    uint16_t status;
-    uint8_t  revid;
-    uint8_t  prog_if;
-    uint8_t  subclass;
-    uint8_t  clas;
-    uint8_t  clz;
-    uint8_t  lt;
-    uint8_t  htype;
-    uint8_t  bist;
+    u16 vendid;
+    u16 devid;
+    u16 cmd;
+    u16 status;
+    u8  revid;
+    u8  prog_if;
+    u8  subclass;
+    u8  clas; // clas :O
+    u8  clz;
+    u8  lt;
+    u8  htype;
+    u8  bist;
 } __attribute__((packed));
-
-typedef struct pci_common_hdr pci_common_hdr_t;
 
 struct pci_hdr_dev {
-    uint32_t bar[6];
-    uint32_t cardptr;
-    uint16_t subvendid;
-    uint16_t subid;
-    uint32_t erombs;
-    uint8_t  capptr;
-    uint8_t  res[7];
-    uint8_t  iline;
-    uint8_t  ipin;
-    uint8_t  mingrant;
-    uint8_t  maxlat;
+    u32 bar[6];
+    u32 cardptr;
+    u16 subvendid;
+    u16 subid;
+    u32 erombs;
+    u8  capptr;
+    u8  res[7];
+    u8  iline;
+    u8  ipin;
+    u8  mingrant;
+    u8  maxlat;
 } __attribute__((packed));
-
-typedef struct pci_hdr_dev pci_hdr_dev_t;
 
 struct pci_hdr_brd {
-    uint32_t bar[2];
-    uint8_t  p_busnum;
-    uint8_t  s_busnum;
-    uint8_t  ss_busnum;
-    uint8_t  s_lt;
-    uint8_t  iobase;
-    uint8_t  iolim;
-    uint16_t s_stat;
-    uint16_t membase;
-    uint16_t memlim;
-    uint16_t pmembase;
-    uint16_t pmemlim;
-    uint32_t pupperbase;
-    uint32_t pupperlim;
-    uint16_t ioupperbase;
-    uint16_t ioupperlim;
-    uint8_t  capptr;
-    uint8_t  res[3];
-    uint32_t erombs;
-    uint8_t  iline;
-    uint8_t  ipin;
-    uint16_t bctrl;
+    u32 bar[2];
+    u8  p_busnum;
+    u8  s_busnum;
+    u8  ss_busnum;
+    u8  s_lt;
+    u8  iobase;
+    u8  iolim;
+    u16 s_stat;
+    u16 membase;
+    u16 memlim;
+    u16 pmembase;
+    u16 pmemlim;
+    u32 pupperbase;
+    u32 pupperlim;
+    u16 ioupperbase;
+    u16 ioupperlim;
+    u8  capptr;
+    u8  res[3];
+    u32 erombs;
+    u8  iline;
+    u8  ipin;
+    u16 bctrl;
 } __attribute__((packed));
-typedef struct pci_hdr_brc pci_hdr_brd_t;
 
 struct pci_hdr_crd {
-    uint32_t cardbus_addr;
-    uint8_t  cl_offset;
-    uint8_t  res;
-    uint16_t s_stat;
-    uint8_t  pcibusnum;
-    uint8_t  cbusnum;
-    uint8_t  ss_busnum;
-    uint8_t  cbus_lt;
-    uint32_t membase0;
-    uint32_t memlim0;
-    uint32_t membase1;
-    uint32_t memlim1;
-    uint32_t iobase0;
-    uint32_t iolim0;
-    uint32_t iobase1;
-    uint32_t iolim1;
-    uint8_t  iline;
-    uint8_t  ipin;
-    uint16_t bctrl;
+    u32 cardbus_addr;
+    u8  cl_offset;
+    u8  res;
+    u16 s_stat;
+    u8  pcibusnum;
+    u8  cbusnum;
+    u8  ss_busnum;
+    u8  cbus_lt;
+    u32 membase0;
+    u32 memlim0;
+    u32 membase1;
+    u32 memlim1;
+    u32 iobase0;
+    u32 iolim0;
+    u32 iobase1;
+    u32 iolim1;
+    u8  iline;
+    u8  ipin;
+    u16 bctrl;
 } __attribute__((packed));
-
-typedef struct pci_hdr_crd pci_hdr_crd_t;
 
 struct pci_hdr {
     struct pci_common_hdr common;
@@ -128,28 +163,62 @@ struct pci_hdr {
         struct pci_hdr_crd card_bridge;
     };
 } __attribute__((packed));
-typedef struct pci_hdr pci_hdr_t ;
 
+struct pci_header0 {
+    struct pci_common_hdr common;
+    u32 bar0;
+    u32 bar1;
+    u8 primary_bus;
+    u8 secondary_bus;
+    u8 subordinate_bus;
+    u8 secondary_lt;
+    u8 I0base;
+    u8 IOlimit;
+    u16 secondary_status;
+    u16 memory_base;
+    u16 memory_limit;
+    u16 prefetchable_membase;
+    u16 prefetchable_memlimit;
+    u32 prefetchable_membase_upper;
+    u32 prefetchable_memlimit_upper;
+    u16 IObase_upper;
+    u16 IOlimit_upper;
+    u8 capability_pointer;
+    char reserved[3];
+    u32 expansion_ROM;
+    u8 interrupt_line;
+    u8 interrupt_pin;
+    u16 bridge_control;
+} __attribute__((packed));
 
-//reads double word or a uint32 from a certain bus and slot and function with a register offset 
-uint32_t pci_readl(uint32_t bus, uint32_t slot, uint32_t func, uint8_t off);
-//reads from a certain bus and slot and function a word or uint16 with  with a register offset 
-uint16_t pci_readw(uint32_t bus, uint32_t slot, uint32_t func, uint8_t off);
-//reads from a certain bus and slot and function with a  with a register offset 
-uint8_t  pci_readb(uint32_t bus, uint32_t slot, uint32_t func, uint8_t off);
-//write a 32bit  number to a bus with a register offset based on the pci bus,slot,function and the register offset
-void     pci_writel(uint32_t bus, uint32_t slot, uint32_t func, uint32_t off, uint32_t data);
-//write a 16bit  number to a bus with a register offset based on the pci bus,slot,function and the register offset
-void     pci_writew(uint32_t bus, uint32_t slot, uint32_t func, uint32_t off, uint16_t data);
-//write a 8bit  number to a bus with a register offset based on the pci bus,slot,function and the register offset
-void     pci_writeb(uint32_t bus, uint32_t slot, uint32_t func, uint32_t off, uint8_t data);
+struct pci_device_shortcut {
+    u32 bus;
+    u32 slot;
+    u32 func;
+};
 
-uint8_t enumerate_pcidev( pci_bus_t *parent, uint8_t dev, uint8_t func);
-void    enumerate_pcibus(pci_bus_t *bus);
-//finding out new stuff added to the pci
-void    pci_enumarate();
-//checkout and print busses info
+// Reads a double word (u32) from a device's config space at a register offset
+u32 pci_readl(struct pci_dev* dev, u32 off);
+// Reads a word (u16) from a device's config space at a register offset
+u16 pci_readw(struct pci_dev* dev, u32 off);
+// Reads a byte (u8) from a device's config space at a register offset
+u8  pci_readb(struct pci_dev* dev, u32 off);
+// Writes a 32bit value to a device's config space at a register offset
+void     pci_writel(struct pci_dev* dev, u32 off, u32 data);
+// Writes a 16bit value to a device's config space at a register offset
+void     pci_writew(struct pci_dev* dev, u32 off, u16 data);
+// Writes an 8bit value to a device's config space at a register offset
+void     pci_writeb(struct pci_dev* dev, u32 off, u8 data);
+
+u8 enumerate_pcidev(struct pci_bus *parent, u8 dev, u8 func);
+void    enumerate_pcibus(struct pci_bus *bus);
+// Finds the devices connected to the PCI buses
+void    enumerate_pci();
+
+// Prints the info of every PCI device
 void pci_lspci();
-void pci_detect_nics();
+void pci_detect_controllers();
+
+const char *nic_vendor_str(u16 vendor);
 
 #endif

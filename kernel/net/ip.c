@@ -3,24 +3,21 @@
 #include <net/arp.h>
 #include <net/ethernet.h>
 #include <net/icmp.h>
-
 #include <net/udp.h>
-
 #include <drivers/e1000.h>
-#include <drivers/tables/timer.h>
+#include <drivers/pit.h>
+#include <sys/std.h>
 
-#include <mem.h>
-
-uint16_t ip_checksum(void *data, uint16_t len) {
-    uint32_t sum = 0;
-    uint16_t *buf = (uint16_t *)data;
+u16 ip_checksum(void *data, u16 len) {
+    u32 sum = 0;
+    u16 *buf = (u16 *)data;
 
     while (len > 1) {
         sum += *buf++;
         len -= 2;
     }
     if (len == 1)
-        sum += *(uint8_t *)buf;
+        sum += *(u8 *)buf;
 
     while (sum >> 16)
         sum = (sum & 0xFFFF) + (sum >> 16);
@@ -28,9 +25,11 @@ uint16_t ip_checksum(void *data, uint16_t len) {
     return ~sum;
 }
 
-void ip_send(uint32_t dst_ip, uint8_t protocol, const void *payload, uint16_t payload_len) {
-    static uint8_t tx_buf[1514];
-    uint16_t id = 0;
+void ip_send(u32 dst_ip, u8 protocol, const void *payload, u16 payload_len) {
+    static u8 tx_buf[1514];
+    static u16 id = 0; // Was a local, so every packet had id 0
+
+    if (payload_len > sizeof(tx_buf) - sizeof(ip_header_t)) return;
 
     ip_header_t *ip = (ip_header_t *)tx_buf;
     ip->version         = 4;
@@ -49,12 +48,10 @@ void ip_send(uint32_t dst_ip, uint8_t protocol, const void *payload, uint16_t pa
     memcpy(ip->payload, payload, payload_len);
     ip->checksum = ip_checksum(ip, sizeof(ip_header_t));
 
-    // ARP resolves the Ethernet next hop, not necessarily the IP destination
-    uint32_t next_hop = ((dst_ip & net_subnet) == (net_ip & net_subnet))
-        ? dst_ip
-        : net_gateway;
+    // ARP resolves the Ethernet next hop: hosts outside our subnet are reached through the gateway
+    u32 next_hop = ((dst_ip & net_subnet) == (net_ip & net_subnet)) ? dst_ip : net_gateway;
 
-    uint8_t dst_mac[6];
+    u8 dst_mac[6];
     for (int attempt = 0; attempt < 3; attempt++) {
         if (arp_resolve(next_hop, dst_mac)) {
             net_send_frame(dst_mac, ETHER_TYPE_IPV4, tx_buf, sizeof(ip_header_t) + payload_len);
@@ -63,42 +60,44 @@ void ip_send(uint32_t dst_ip, uint8_t protocol, const void *payload, uint16_t pa
 
         arp_request(next_hop);
 
-        int start = get_tick();
-        while (get_tick() - start < 20) {
-            uint8_t rx_buf[2048];
-            uint16_t rx_len;
+        // Pump inbound frames for up to ~400ms waiting for the ARP reply
+        u64 start = pit_timer;
+        while (pit_timer - start < 400 * PITHZ / 1000) {
+            u8 rx_buf[2048];
+            u16 rx_len;
             while (e1000_receive(rx_buf, &rx_len) == 0)
                 net_handle_packet(rx_buf, rx_len);
             if (arp_resolve(next_hop, dst_mac)) {
                 net_send_frame(dst_mac, ETHER_TYPE_IPV4, tx_buf, sizeof(ip_header_t) + payload_len);
                 return;
             }
-            timer_wait(1);
+            pit_timer_wait_ms(10);
         }
     }
 }
 
-void ip_handle(uint8_t *data, uint16_t len) {
-    (void)len;
+void ip_handle(u8 *data, u16 len) {
     ip_header_t *ip = (ip_header_t *)data;
 
-    if (ip->version != 4) return;
+    if (len < sizeof(ip_header_t)) return;
+    if (ip->version != 4 || ip->ihl < 5) return;
 
-    uint32_t dst_ip = __builtin_bswap32(ip->dst_ip);
-    uint32_t src_ip = __builtin_bswap32(ip->src_ip);
+    u32 dst_ip = __builtin_bswap32(ip->dst_ip);
+    u32 src_ip = __builtin_bswap32(ip->src_ip);
 
     if (dst_ip != net_ip) return;
 
-    uint16_t total_len = __builtin_bswap16(ip->total_length);
-    uint16_t hdr_len   = ip->ihl * 4;
-    uint16_t payload_len = total_len - hdr_len;
+    u16 total_len = __builtin_bswap16(ip->total_length);
+    u16 hdr_len   = ip->ihl * 4;
+    if (total_len < hdr_len || total_len > len) return; // Malformed, avoid underflows / over-reads
+    u16 payload_len = total_len - hdr_len;
 
     switch (ip->protocol) {
     case IP_PROTO_ICMP:
-        icmp_handle(src_ip, ip->payload, payload_len);
+        icmp_handle(src_ip, data + hdr_len, payload_len); // Skip IP options too
         break;
     case IP_PROTO_UDP:
-        udp_handle(src_ip, dst_ip, ip->payload, payload_len);
+        udp_handle(src_ip, dst_ip, data + hdr_len, payload_len); // Skip IP options too
         break;
     }
 }

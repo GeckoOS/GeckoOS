@@ -1,18 +1,13 @@
-#include "mem.h"
-#include "mem/paging.h"
-#include "mem/physical_mem.h"
-#include "ports.h"
-#include "process/process.h"
-#include <stdbool.h>
-#include <stddef.h>
+#include <mem/mmu.h>
+#include <scheduler/process.h>
 #include <elf.h>
-#include <commands.h>
-#include <stdint.h>
+#include <sys/types.h>
 #include <terminal/printf.h>
+#include <sys/std.h>
 
 bool is_elf_valid(Elf64_Ehdr* hdr) {
     if (!hdr) return false;
-    if (*(uint32_t*)&hdr->e_ident[0] != *(uint32_t*)ELFMAG) return false;
+    if (*(u32*)&hdr->e_ident[0] != *(u32*)ELFMAG) return false;
     return true;
 }
 
@@ -29,7 +24,7 @@ bool is_elf_supported(Elf64_Ehdr *hdr) {
 		printf("Unsupported ELF File byte order.\n");
 		return false;
 	}
-	if (hdr->e_machine != EM_386) {
+	if (hdr->e_machine != EM_X86_64) {
 		printf("Unsupported ELF File target.\n");
 		return false;
 	}
@@ -41,16 +36,13 @@ bool is_elf_supported(Elf64_Ehdr *hdr) {
 		printf("Unsupported ELF File type.\n");
 		return false;
 	}
+
 	return true;
 }
 
 // Helpers
-static Elf64_Shdr* elf_sheader(Elf64_Ehdr* hdr) {
-	return (Elf64_Shdr*)((uint64_t)hdr + hdr->e_shoff);
-}
-static Elf64_Shdr* elf_section(Elf64_Ehdr* hdr, int idx) {
-	return &elf_sheader(hdr)[idx];
-}
+static Elf64_Shdr* elf_sheader(Elf64_Ehdr* hdr) { return (Elf64_Shdr*)((u64)hdr + hdr->e_shoff); }
+static Elf64_Shdr* elf_section(Elf64_Ehdr* hdr, int idx) { return &elf_sheader(hdr)[idx]; }
 
 static char* elf_str_table(Elf64_Ehdr* hdr) {
 	if (hdr->e_shstrndx == SHN_UNDEF) return NULL;
@@ -64,20 +56,21 @@ static char* elf_lookup_string(Elf64_Ehdr* hdr, int offset) {
 }
 
 static Elf64_Sym* elf_lookup_symbol() {
-
+	return NULL;
 }
 
-static uint64_t elf_get_symval(Elf64_Ehdr* hdr, int table, uint32_t idx) {
+static u64 elf_get_symval(Elf64_Ehdr* hdr, int table, u32 idx) {
 	if(table == SHN_UNDEF || idx == SHN_UNDEF) return 0;
 	Elf64_Shdr* symtab = elf_section(hdr, table);
+	if (!symtab->sh_entsize) return -1;
 
-	uint32_t symtab_entries = symtab->sh_size / symtab->sh_entsize;
+	u32 symtab_entries = symtab->sh_size / symtab->sh_entsize;
 	if (idx >= symtab_entries) {
 		printf("Symbol Index out of Range (%d:%u).\n", table, idx);
 		return -1;
 	}
 
-	int symaddr = (int)hdr + symtab->sh_offset;
+	u64 symaddr = (u64)hdr + symtab->sh_offset; // Was truncated to an int
 	Elf64_Sym* symbol = &((Elf64_Sym*)symaddr)[idx];
 
     if(symbol->st_shndx == SHN_UNDEF) {
@@ -85,9 +78,7 @@ static uint64_t elf_get_symval(Elf64_Ehdr* hdr, int table, uint32_t idx) {
         Elf64_Shdr* strtab = elf_section(hdr, symtab->sh_link);
         const char* name = (const char *)hdr + strtab->sh_offset + symbol->st_name;
 
-		printf("%s\n", name);
-		for (;;);
-        void* target = elf_lookup_symbol(name);
+        void* target = elf_lookup_symbol( /* name */ );
 
         if (target == NULL) {
             // Extern symbol not found
@@ -99,7 +90,7 @@ static uint64_t elf_get_symval(Elf64_Ehdr* hdr, int table, uint32_t idx) {
                 return -1;
             }
         } else {
-            return (uint64_t)target;
+            return (u64)target;
         }
     } else if(symbol->st_shndx == SHN_ABS) {
 		// Absolute symbol
@@ -107,156 +98,152 @@ static uint64_t elf_get_symval(Elf64_Ehdr* hdr, int table, uint32_t idx) {
 	} else {
 		// Internally defined symbol
 		Elf64_Shdr* target = elf_section(hdr, symbol->st_shndx);
-		return (uint64_t)hdr + symbol->st_value + target->sh_offset;
+		return (u64)hdr + symbol->st_value + target->sh_offset;
 	}
 
     return -1;
 }
 
-int elf_load_stage1(Elf64_Ehdr* hdr) {
+void elf_load_stage1(Elf64_Ehdr* hdr) {
 	Elf64_Shdr* shdr = elf_sheader(hdr);
 
-	for (uint32_t i = 0; i < hdr->e_shnum; i++) {
+	for (u32 i = 0; i < hdr->e_shnum; i++) {
 		Elf64_Shdr* section = &shdr[i];
 
-		printf ("%d\n", section->sh_type);
+		// printf ("%d\n", section->sh_type);
 		if (section->sh_type == SHT_NOBITS) {
 			if (!section->sh_size) continue;
 
 			if (section->sh_flags & SHF_ALLOC) {
 				void* m = kmalloc(section->sh_size);
+				if (!m) {
+					printf("Not enough memory for a section (%llu).\n", section->sh_size);
+					continue;
+				}
 				memset(m, 0, section->sh_size);
 
-				section->sh_offset = (uint64_t)m - (uint64_t)hdr;
-				printf("Allocated memory for a section (%ld).\n", section->sh_size);
+				section->sh_offset = (u64)m - (u64)hdr;
+				printf("Allocated memory for a section (%llu).\n", section->sh_size);
 			}
 		}
 	}
-
-	return 1;
 }
 
-int elf_do_reloc(Elf64_Ehdr* hdr, Elf64_Rel* rel, Elf64_Shdr* reltab);
+static int elf_apply_reloc(Elf64_Ehdr* hdr, Elf64_Shdr* reltab, u64 r_offset, u64 r_info, i64 addend, bool has_addend);
 int elf_load_stage2(Elf64_Ehdr* hdr) {
 	Elf64_Shdr* shdr = elf_sheader(hdr);
 
-	for (uint32_t i = 0; i < hdr->e_shnum; i++) {
+	for (u32 i = 0; i < hdr->e_shnum; i++) {
 		Elf64_Shdr* section = &shdr[i];
 
-		if (section->sh_type == SHT_REL) {
-			for (uint32_t idx = 0; idx < section->sh_size / section->sh_entsize; idx++) {
-				Elf64_Rel* rel = &((Elf64_Rel*)((uint64_t)hdr + section->sh_offset))[idx];
+		// x86_64 objects use SHT_RELA, SHT_REL keeps the addend in the target
+		if ((section->sh_type != SHT_REL && section->sh_type != SHT_RELA) || !section->sh_entsize)
+			continue;
 
-				if (elf_do_reloc(hdr, rel, section) == -1) {
-					printf("Failed to relocate symbol.\n");
-					return -1;
-				}
+		for (u64 idx = 0; idx < section->sh_size / section->sh_entsize; idx++) {
+			u64 entry = (u64)hdr + section->sh_offset + idx * section->sh_entsize;
+			int ret;
+
+			if (section->sh_type == SHT_RELA) {
+				Elf64_Rela* rela = (Elf64_Rela*)entry;
+				ret = elf_apply_reloc(hdr, section, rela->r_offset, rela->r_info, rela->r_addend, true);
+			} else {
+				Elf64_Rel* rel = (Elf64_Rel*)entry;
+				ret = elf_apply_reloc(hdr, section, rel->r_offset, rel->r_info, 0, false);
+			}
+
+			if (ret == -1) {
+				printf("Failed to relocate symbol.\n");
+				return -1;
 			}
 		}
 	}
 	return 0;
 }
 
-int elf_do_reloc(Elf64_Ehdr* hdr, Elf64_Rel* rel, Elf64_Shdr* reltab) {
+int elf_do_reloc(Elf64_Ehdr* hdr, Elf64_Rel* rel, Elf64_Shdr* reltab)
+	{ return elf_apply_reloc(hdr, reltab, rel->r_offset, rel->r_info, 0, false); }
+
+/*
+	Applies one x86_64 relocation (the old code used the i386 R_386_* semantics, wrote
+	64-bit relocations as 32-bit, checked the symbol index of 0 instead of r_info and
+	returned the symbol value as an int)
+*/
+static int elf_apply_reloc(Elf64_Ehdr* hdr, Elf64_Shdr* reltab, u64 r_offset, u64 r_info, i64 addend, bool has_addend) {
 	Elf64_Shdr* target = elf_section(hdr, reltab->sh_info);
 
-	// TODO: Complete this
+	u64 addr = (u64)hdr + target->sh_offset;
+	u64 place = addr + r_offset;
 
-	int symval = 0;
-	if (ELF64_R_SYM(symval) != SHN_UNDEF) {
-		symval = elf_get_symval(hdr, reltab->sh_link, ELF64_R_SYM(rel->r_info));
-		if (symval == -1) return -1;
+	u64 symval = 0;
+	if (ELF64_R_SYM(r_info) != SHN_UNDEF) {
+		symval = elf_get_symval(hdr, reltab->sh_link, ELF64_R_SYM(r_info));
+		if (symval == (u64)-1) return -1;
 	}
 
-	switch (ELF64_R_TYPE(rel->r_info)) {
-		case 0:
+	switch (ELF64_R_TYPE(r_info)) {
+		case R_X86_64_NONE:
 			break;
+		case R_X86_64_64: // S + A
+			if (!has_addend) addend = *(i64*)place;
+			*(u64*)place = symval + addend;
+			break;
+		case R_X86_64_PC32:  // S + A - P
+		case R_X86_64_PLT32: // No PLT, same as PC32
+			if (!has_addend) addend = *(i32*)place;
+			*(i32*)place = (i32)(symval + addend - place);
+			break;
+		case R_X86_64_32:  // S + A (zero extended)
+		case R_X86_64_32S: // S + A (sign extended)
+			if (!has_addend) addend = *(i32*)place;
+			*(u32*)place = (u32)(symval + addend);
+			break;
+		default:
+			// Relocation type not supported, display error and return
+			printf("Unsupported Relocation Type (%llu).\n", (u64)ELF64_R_TYPE(r_info));
+			return -1;
 	}
-	return symval;
-}void dumpelf(unsigned char* elf) {
-    const Elf64_Ehdr* header = ((const Elf64_Ehdr*)elf);
-    
-    size_t curl = 0;
-    const unsigned char* MagicBytes = header->e_ident;
-
-/*  const unsigned char class = header->e_ident[curl + 4];
-    const unsigned char data = header->e_ident[curl + 5];
-    const unsigned char version = header->e_ident[curl + 6];
-    const unsigned char osabi = header->e_ident[curl + 7];
-    const unsigned char abiversion = header->e_ident[curl + 8]; */
-
-    if (!(  MagicBytes[0] == ELFMAG0 &&
-            MagicBytes[1] == ELFMAG1 &&
-            MagicBytes[2] == ELFMAG2 &&
-            MagicBytes[3] == ELFMAG3    )) {
-        printf("Invalid ELF file!\n");
-        return;
-    }
-    
-    curl = header->e_shoff;
-
-    Elf64_Shdr* section = (Elf64_Shdr*)&elf[curl];
-    const unsigned char* string_table = &elf[((Elf64_Shdr*)&elf[curl + (sizeof(Elf64_Shdr) * header->e_shstrndx)])->sh_offset];
-    printf("String table is in the section %d\n", header->e_shstrndx);
-
-    for (int i = 0; i < header->e_shnum; i++) {
-        curl += sizeof(Elf64_Shdr);
-        section = (Elf64_Shdr*)&elf[curl];
-
-        if (i != header->e_shnum - 1) /* The last section will cause a page fault (I think it has to be the section name the cause) */ printf("0x%08X %s %s\n", section->sh_flags, &string_table[section->sh_name], (i == (header->e_shstrndx - 1) ? "(Here is the string table)" : ""));
-        if (section->sh_flags & SHF_EXECINSTR) {
-            printf("Loadable section\n");
-            if (    string_table[section->sh_name + 1] == 't' &&
-                    string_table[section->sh_name + 2] == 'e' &&
-                    string_table[section->sh_name + 3] == 'x' &&
-                    string_table[section->sh_name + 4] == 't'   ) {
-                printf("Dumping .text...\n");
-                for (size_t y = 0; y < section->sh_size; y++) {
-                    printf("%X ", elf[section->sh_offset + y]);
-                } printf("\n");
-            }
-        }
-    }
+	return 0;
 }
 
-void runelf(Buffer_t elf) {
-    const Elf64_Ehdr* header = ((const Elf64_Ehdr*)elf.bytes);
-    
-    size_t curl = 0;
-    const unsigned char* MagicBytes = header->e_ident;
+static inline void* elf_load_rel(Elf64_Ehdr *hdr) {
+	elf_load_stage1(hdr);
+	if(elf_load_stage2(hdr) == -1) {
+		printf("Unable to load ELF file.\n");
+		return NULL;
+	}
+	// TODO : Parse the program header (if present)
+	return (void*)hdr->e_entry;
+}
 
-/*  const unsigned char class = header->e_ident[curl + 4];
-    const unsigned char data = header->e_ident[curl + 5];
-    const unsigned char version = header->e_ident[curl + 6];
-    const unsigned char osabi = header->e_ident[curl + 7];
-    const unsigned char abiversion = header->e_ident[curl + 8]; */
+void* elf_load_file(void* file) {
+	Elf64_Ehdr *hdr = (Elf64_Ehdr*)file;
+	if(!is_elf_supported(hdr)) {
+		printf("ELF File cannot be loaded.\n");
+		return NULL;
+	}
+	switch(hdr->e_type) {
+		case ET_EXEC: {
+			elf_load_stage1(hdr);
+			Elf64_Shdr* shdr = elf_sheader(hdr);
 
-    if (!(  MagicBytes[0] == ELFMAG0 &&
-            MagicBytes[1] == ELFMAG1 &&
-            MagicBytes[2] == ELFMAG2 &&
-            MagicBytes[3] == ELFMAG3    )) {
-        printf("Invalid ELF file!\n");
-        return;
-    }
-    
-    curl = header->e_shoff;
-
-    Elf64_Shdr* section = (Elf64_Shdr*)&elf.bytes[curl];
-    const unsigned char* string_table = &elf.bytes[((Elf64_Shdr*)&elf.bytes[curl + (sizeof(Elf64_Shdr) * header->e_shstrndx)])->sh_offset];
-
-    for (int i = 0; i < header->e_shnum; i++) {
-        curl += sizeof(Elf64_Shdr);
-        section = (Elf64_Shdr*)&elf.bytes[curl];
-
-        if (section->sh_flags & SHF_EXECINSTR) {
-            if (    string_table[section->sh_name + 1] == 't' &&
-                    string_table[section->sh_name + 2] == 'e' &&
-                    string_table[section->sh_name + 3] == 'x' &&
-                    string_table[section->sh_name + 4] == 't'   ) {
-                printf("Running .text...\n");
-                
-                printf("ELF .text entry at offset %lu (process launch not wired)\n", (unsigned long)section->sh_offset);
-            }
-        }
-    }
+			u64 data = 0;
+			for (u32 i = 0; i < hdr->e_shnum; i++) {
+				const char* name = elf_lookup_string(hdr, shdr[i].sh_name);
+				if (name && name[0] && name[1] == 'd') data = (u64)hdr + shdr[i].sh_offset;
+			}
+			for (u32 i = 0; i < hdr->e_shnum; i++) {
+				const char* name = elf_lookup_string(hdr, shdr[i].sh_name);
+				if (name && name[0] && name[1] == 't') {
+					// (u64)hdr, not hdr: pointer arithmetic on an Elf64_Ehdr* scaled the offset by 64
+					u64 text = (u64)hdr + shdr[i].sh_offset;
+					create_process((void*)text, text, (void*)data, data);
+				}
+			}
+			return NULL;
+		}
+		case ET_REL:
+			return elf_load_rel(hdr);
+	}
+	return NULL;
 }

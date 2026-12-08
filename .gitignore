@@ -9,6 +9,9 @@
 .vscode
 grub-modules/i386-pc
 build/
+Elf
+compile_flags.txt
+ovmf
 Assets/test_elf/test_elf
 server/files
 __pycache__/

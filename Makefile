@@ -1,5 +1,7 @@
 # Makefile to make and run with QEMU. //ember2819
+
 CC      = clang
+CPP     = clang++
 AS      = nasm
 # For MacOS compatability, it must use ld.lld, not just ld.
 LD := $(shell command -v x86_64-elf-ld 2>/dev/null || command -v ld.lld 2>/dev/null || command -v ld 2>/dev/null)
@@ -19,11 +21,12 @@ CC_FLAGS = -target x86_64-elf -march=x86-64 -m64 -MMD -MP \
            -ffreestanding -nostdlib -fno-builtin -fno-stack-protector \
            -mno-red-zone -mcmodel=kernel \
            -mno-sse -mno-sse2 -mno-avx \
-           -g -c $(addprefix -I,$(include_folder)) -DDEBUG
+           -g -c $(addprefix -I,$(include_folder)) -DCAUTIOUS -DDEBUG -DSERIAL_ENABLED -Werror
 LD_FLAGS = -m elf_x86_64
 
-SOURCES := $(shell find ./kernel -name "*.c" -o -name "*.s")
+SOURCES := $(shell find ./kernel -name "*.c" -o -name "*.cpp" -o -name "*.s")
 OBJECTS := $(patsubst ./kernel/%.c,./build/%.o,   $(SOURCES))
+OBJECTS := $(patsubst ./kernel/%.cpp,./build/%_cpp.o, $(OBJECTS))
 OBJECTS := $(patsubst ./kernel/%.s,./build/%_s.o, $(OBJECTS))
 DEPS    := $(OBJECTS:.o=.d)
 
@@ -32,7 +35,9 @@ all: grub-iso
 build/%.o: kernel/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CC_FLAGS) $< -o $@
-
+build/%_cpp.o: kernel/%.cpp
+	@mkdir -p $(dir $@)
+	$(CPP) $(CC_FLAGS) $< -o $@
 build/%_s.o: kernel/%.s
 	@mkdir -p $(dir $@)
 	$(AS) -felf64 $< -o $@
@@ -44,50 +49,35 @@ kernel.elf: $(OBJECTS)
 
 ISODIR = isodir
 
-grub-modules/i386-pc/modinfo.sh:
-	@echo "Downloading i386-pc GRUB modules..."
-	@mkdir -p grub-modules
-	@curl -sL "https://archive.archlinux.org/packages/g/grub/grub-2%3A2.14-1-x86_64.pkg.tar.zst" \
-		-o /tmp/grub-x86_64.pkg.tar.zst
-	@tar --zstd -xf /tmp/grub-x86_64.pkg.tar.zst -C /tmp 2>/dev/null || true
-	@cp -r /tmp/usr/lib/grub/i386-pc grub-modules/
-	@rm -rf /tmp/usr /tmp/grub-x86_64.pkg.tar.zst
-
-grub-iso: kernel.elf grub-modules/i386-pc/modinfo.sh
+grub-iso: kernel.elf
 	@mkdir -p $(ISODIR)/boot/grub
 	cp kernel.elf         $(ISODIR)/boot/kernel.elf
 	cp boot/grub/grub.cfg $(ISODIR)/boot/grub/grub.cfg
-	$(GRUB_MKRESCUE) --directory=grub-modules/i386-pc -o gecko.iso $(ISODIR) --locale-directory=/usr/share/locale
+	$(GRUB_MKRESCUE) -o gecko.iso $(ISODIR) --locale-directory=/usr/share/locale
 	@echo "gecko.iso built. Boot with:  make run-grub"
 
-run-grub: gecko.iso
-	qemu-system-x86_64 -cdrom gecko.iso -boot order=d \
-	  -netdev user,id=net0 \
-	  -device e1000,netdev=net0
+run-grub: grub-iso # Advertised by grub-iso and listed in .PHONY, but it didn't exist
+	qemu-system-x86_64 -cdrom gecko.iso -boot order=d -serial stdio
 
-run-grub-drive: gecko.iso fat32.img
+run-grub-drive: grub-iso fat32.img
 	qemu-system-x86_64 -cdrom gecko.iso -boot order=d \
 	  -netdev user,id=net0 \
 	  -device e1000,netdev=net0 \
 	  -drive file=fat32.img,format=raw,if=ide,index=1
 
 fat32.img:
-	dd if=/dev/zero of=fat32.img bs=1M count=64
+	dd if=/dev/zero of=fat32.img bs=1M count=32
 	mkfs.fat -F 32 -n "GECKOOS" fat32.img
 	@echo "fat32.img created."
 
-Elffile:
-	$(MAKE) -C Assets/Elf\ for\ testing
-	mv Assets/Elf\ for\ testing/Elf .
-
-run-fat32: gecko.iso fat32.img # I dont want to make a new .img
+run-fat32: grub-iso # fat32.img (gecko.iso has no file rule)
 	qemu-system-x86_64 \
-	  -cdrom gecko.iso -m 1G \
+	  -cdrom gecko.iso \
 	  -drive format=raw,file=fat32.img \
 	  -boot order=d \
 	  -netdev user,id=net0 \
-	  -device e1000,netdev=net0 -machine acpi=on \
-	  -monitor stdio # -M hpet=on -machine q35 # -smp 4 # -d int,pcall
+	  -device e1000,netdev=net0 \
+	  -monitor stdio
 
 VBOXCreateMachine:
 	VBoxManage createvm --name "GECKOOS" --ostype "Other_64" --register

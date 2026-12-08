@@ -1,22 +1,25 @@
 #pragma once
-#include "boot/multiboot2.h"
-#include <stdint.h>
+#include <boot/multiboot2.h>
+#include <sys/types.h>
 
 #define AP_TRAMPOLINE_ADDR 0x8000
 #define AP_TRAMPOLINE_SIZE 0x1000
-//frees memory blocks
-void free_blocks(const void *address, uint32_t num_blocks);
-//sets (occupied or free) memory block at the current adress
-void set_block(uint32_t bit);
-//allocates blocks of memory for future use
-void *allocate_blocks(uint32_t num_blocks);
-//releases memory from the base adress and (does the oposite now for some reason //TODO: fix it)
-void deinitialize_memory_region(uint64_t base_address, uint64_t size);
 
+// Frees memory blocks
+void free_blocks(const void *address, u32 num_blocks);
 
-//TODO: replace mmap witht the one from boot 
-//initializes the mem by using mmap from mbi
-void initialize_memory_manager_from_mbi(uint64_t mbi_addr);
+// Marks the memory block at the given bit as occupied
+void set_block(u32 bit);
 
-//finds the first free blocks for allocation sda
-int32_t find_first_free_blocks(uint32_t num_blocks);
+// Allocates blocks of memory for future use
+void *allocate_blocks(u32 num_blocks);
+
+// Reserves the memory region starting at base_address so it is never handed out
+void deinitialize_memory_region(u64 base_address, u64 size);
+u64 pmm_reserved_end(void); // First address after the kernel image and the PMM bitmap
+
+// Initializes the PMM using the memory map from the multiboot info
+void initialize_memory_manager_from_mbi(u64 mbi_addr);
+
+// Finds the first run of free blocks for allocation
+i32 find_first_free_blocks(u32 num_blocks);

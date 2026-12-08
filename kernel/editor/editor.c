@@ -2,11 +2,10 @@
 #include <editor/editor.h>
 #include <terminal/terminal.h>
 #include <drivers/vga.h>
-#include <drivers/keyboard.h>
-#include <fs/fat32.h>
+#include <drivers/ps2keyboard.h>
+#include <fs/types/fat32.h>
 #include <fs/fs.h>
-#include <stdint.h>
-#include <stddef.h>
+#include <sys/types.h>
 #include <stdbool.h>
 
 #define ED_W  VGA_TEXT_WIDTH
@@ -24,8 +23,8 @@ static int     ed_cur;
 static int     ed_view_row;
 static char    ed_filename[32];
 static bool    ed_dirty;
-static uint8_t ed_color_text;
-static uint8_t ed_color_status;
+static u8 ed_color_text;
+static u8 ed_color_status;
 
 static int ed_line_start(int n) {
     int pos = 0, line = 0;
@@ -62,7 +61,7 @@ static int ed_line_len(int n) {
     return len;
 }
 
-static void ed_fill_row(uint8_t row, uint8_t color) {
+static void ed_fill_row(u8 row, u8 color) {
     for (int c = 0; c < ED_W; c++)
         putentryat(' ', color, c, row);
 }
@@ -158,6 +157,7 @@ static void ed_move_down(void) {
 }
 //save
 static void ed_save(struct drive_fs_t *fs) {
+    #if 0
     if (!fs) {
         ed_fill_row(ED_H - 1, ed_color_status);
         const char *msg = " [ERROR: filesystem not mounted]";
@@ -166,17 +166,19 @@ static void ed_save(struct drive_fs_t *fs) {
         return;
     }
     int r = fat32_write_file(fs, ed_filename,
-                             (const uint8_t *)ed_buf, (size_t)ed_len);
+                             (const u8 *)ed_buf, (size_t)ed_len);
     if (r == 0) ed_dirty = false;
     ed_draw_status();
+    #endif
 }
 
+#if 0
 static void ed_load(struct drive_fs_t *fs) {
     ed_len = 0;
     ed_buf[0] = '\0';
     if (!fs) return;
 
-    struct fs_entries_t entries = fs->get_entries((void *)fs);
+    struct fs_entries_t entries = fs->root_dir.get_entries(&fs->root_dir);
     int found = -1;
     for (int i = 0; i < (int)entries.count; i++) {
         if (entries.entries[i].type != ENTRY_FILE) continue;
@@ -194,7 +196,7 @@ static void ed_load(struct drive_fs_t *fs) {
     if (found < 0) return;
 
     int offset = 0;
-    uint8_t tmp[128];
+    u8 tmp[128];
     int bytes;
     while (ed_len < EDITOR_MAX_FILESIZE - 1) {
         bytes = entries.entries[found].file.read(
@@ -206,6 +208,7 @@ static void ed_load(struct drive_fs_t *fs) {
     }
     ed_buf[ed_len] = '\0';
 }
+#endif
 
 static void ed_strcpy(char *dst, const char *src, int maxlen) {
     int i = 0;
@@ -213,8 +216,10 @@ static void ed_strcpy(char *dst, const char *src, int maxlen) {
     dst[i] = '\0';
 }
 
-void editor_run(struct drive_fs_t *fs, const char *filename, uint8_t color) {
+void editor_run(struct drive_fs_t *fs, const char *filename, u8 color) {
     ed_strcpy(ed_filename, filename, 32);
+    ed_len      = 0;    // ed_load is disabled, so don't keep the previous session's text
+    ed_buf[0]   = '\0';
     ed_cur      = 0;
     ed_view_row = 0;
     ed_dirty    = false;
@@ -223,7 +228,7 @@ void editor_run(struct drive_fs_t *fs, const char *filename, uint8_t color) {
     ed_color_status = vga_entry_color(VGA_COLOR_BLACK, VGA_COLOR_CYAN);
 
     vga_clear(ed_color_text);
-    ed_load(fs);
+    // ed_load(fs);
     ed_redraw();
 
     bool ctrl_held = false;
@@ -240,10 +245,10 @@ void editor_run(struct drive_fs_t *fs, const char *filename, uint8_t color) {
         if (is_break) { continue; }
 
         // Arrow keys — all four delivered as KEY_* by ps2_kb_wfi
-        if (sc == KEY_UP)    { ed_move_up();    ed_redraw(); continue; }
-        if (sc == KEY_DOWN)  { ed_move_down();  ed_redraw(); continue; }
-        if (sc == KEY_LEFT)  { ed_move_left();  ed_redraw(); continue; }
-        if (sc == KEY_RIGHT) { ed_move_right(); ed_redraw(); continue; }
+        if (sc == PS2_KEY_UP)    { ed_move_up();    ed_redraw(); continue; }
+        if (sc == PS2_KEY_DOWN)  { ed_move_down();  ed_redraw(); continue; }
+        if (sc == PS2_KEY_LEFT)  { ed_move_left();  ed_redraw(); continue; }
+        if (sc == PS2_KEY_RIGHT) { ed_move_right(); ed_redraw(); continue; }
 
         // Ctrl+S (scancode 0x1F = 's')
         if (ctrl_held && sc == 0x1F) { ed_save(fs); ed_redraw(); continue; }

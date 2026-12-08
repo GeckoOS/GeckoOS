@@ -2,7 +2,7 @@
 #ifndef EDITOR_H
 #define EDITOR_H
 
-#include <stdint.h>
+#include <sys/types.h>
 #include <fs/fs.h>
 
 // Maximum file size the editor can handle
@@ -12,6 +12,6 @@
 // Maximum line length
 #define EDITOR_MAX_LINELEN  79
 
-void editor_run(struct drive_fs_t *fs, const char *filename, uint8_t color);
+void editor_run(struct drive_fs_t *fs, const char *filename, u8 color);
 
 #endif // EDITOR_H
