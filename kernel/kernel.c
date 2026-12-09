@@ -95,11 +95,6 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
 
     init_idt();
     irq_install();
-    if (!has_apic) {
-        sti(); // The APIC path enables interrupts once the LAPIC/IOAPIC are ready
-        // pit_timer_wait_ms() (IDE, e1000...) spins forever if the PIT isn't running
-        start_pit_timer(PITHZ);
-    }
 
     if (has_apic) {
         cli();
@@ -120,6 +115,10 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
                 acpi_aml_init(global_acpi);
             #endif
         #endif
+    } else {
+        sti(); // The APIC path enables interrupts once the LAPIC/IOAPIC are ready
+        // pit_timer_wait_ms() (IDE, e1000...) spins forever if the PIT isn't running
+        start_pit_timer(PITHZ);
     }
 
     register_interrupt_handler(INT_PAGEFAULT, page_fault);
