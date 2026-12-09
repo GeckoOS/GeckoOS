@@ -1,15 +1,15 @@
 
-#include "drivers/apic/lapic.h"
-#include "drivers/ps2mouse.h"
-#include "drivers/ps2.h"
-#include "arch/x86_64/irq.h"
-#include "drivers/vga.h"
+#include <drivers/apic/lapic.h>
+#include <drivers/ps2mouse.h>
+#include <drivers/ps2.h>
+#include <arch/x86_64/irq.h>
+#include <drivers/vga.h>
 #include <gk/io.h>
-#include "terminal/printf.h"
-#include "terminal/terminal.h"
+#include <terminal/printf.h>
+#include <terminal/terminal.h>
 #include <sys/std.h>
 #include <stdbool.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 int g_mouse_x_pos = 0, g_mouse_y_pos = 0;
 MOUSE_STATUS g_status;
@@ -38,6 +38,7 @@ void mouse_wait(bool type)
     }
 }
 
+// Writes mouse data to the port and waits for the acknowledge
 u8 mouse_write(u8 data)
 {
     // sending write command
@@ -54,6 +55,7 @@ u8 mouse_write(u8 data)
     return ack;
 }
 
+// Reads mouse data from the port, waiting for it to be available
 u8 mouse_read()
 {
     mouse_wait(false);
@@ -135,9 +137,9 @@ void mouse_handler(registers_t *r)
         g_mouse_x_pos = 0;
     if (g_mouse_y_pos < 0)
         g_mouse_y_pos = 0;
-    if (g_mouse_x_pos > VGA_TEXT_WIDTH)
+    if (g_mouse_x_pos >= VGA_TEXT_WIDTH) // == WIDTH was let through (one past the last column)
         g_mouse_x_pos = VGA_TEXT_WIDTH - 1;
-    if (g_mouse_y_pos > VGA_TEXT_HEIGHT)
+    if (g_mouse_y_pos >= VGA_TEXT_HEIGHT)
         g_mouse_y_pos = VGA_TEXT_HEIGHT - 1;
 
     mouse_cycle = 0;
@@ -159,7 +161,8 @@ void mouse_handler(registers_t *r)
     } else {
         printf("No callback registered\n");
     }
-    lapic_write(LAPIC_REG_EOI, 0);
+    // No EOI here: apic_irq_handler/nonapic_irq_handler already send it (and without an
+    // APIC this wrote through a NULL lapic pointer)
 }
 
 /**

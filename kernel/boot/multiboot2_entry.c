@@ -18,9 +18,9 @@ u32 g_fb_height;
 u32 g_fb_pitch;
 u8  g_fb_bpp;
 
-struct multiboot2_tag_acpi* acpi_info_grub = NULL;
+struct multiboot2_tag_acpi* acpi_info_grub;
 u64 max_addr_used     = 0; // To map physical memory
-struct multiboot2_mmap_entry max_mem_used; // For the heap
+struct multiboot2_mmap_entry heap; // For the heap
 
 #ifdef DEBUG
     struct multiboot2_tag_bootloader_name* bootloader_info;
@@ -71,9 +71,9 @@ void multiboot2_main(u64 magic, u64 mbi_addr)
                 entry  = mmap_tag->entries;
 
                 while ((uintptr_t)entry < (uintptr_t)tag + tag->size) {
-                    if (entry->type == MULTIBOOT2_MEMORY_AVAILABLE) {                            
-                        if (entry->length > max_mem_used.length) {
-                            max_mem_used = *entry;
+                    if (entry->type == MULTIBOOT2_MEMORY_AVAILABLE) {
+                        if (entry->length > heap.length) {
+                            heap = *entry;
                             max_addr_used = entry->base_addr + entry->length;
                         }
                     }

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "sys/types.h"
-#include "drivers/pci.h"
+#include <sys/types.h>
+#include <drivers/pci.h>
 
 typedef enum {
 	FIS_TYPE_REG_H2D	= 0x27,	// Register FIS - host to device

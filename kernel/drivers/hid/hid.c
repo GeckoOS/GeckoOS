@@ -1,7 +1,7 @@
-#include "drivers/hid/hid.h"
-#include "sys/errno.h"
-#include "terminal/printf.h"
-#include "sys/types.h"
+#include <drivers/hid/hid.h>
+#include <sys/errno.h>
+#include <terminal/printf.h>
+#include <sys/types.h>
 
 int hid_set_protocol(struct usb_dev* usb, u16 protocol) {
     // if (protocol == REPORT_PROTOCOL) return; // Only boot protocol

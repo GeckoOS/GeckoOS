@@ -1,7 +1,7 @@
 #include <drivers/framebuffer.h>
 #include <fonts/font8x16.h>
 #include <sys/std.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 u64 fb_base_addr;
 u32 fb_width;

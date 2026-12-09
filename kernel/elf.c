@@ -1,9 +1,9 @@
-#include "mem/mmu.h"
-#include "process/process.h"
-#include "elf.h"
-#include "sys/types.h"
+#include <mem/mmu.h>
+#include <scheduler/process.h>
+#include <elf.h>
+#include <sys/types.h>
 #include <terminal/printf.h>
-#include "sys/std.h"
+#include <sys/std.h>
 
 bool is_elf_valid(Elf64_Ehdr* hdr) {
     if (!hdr) return false;
@@ -62,6 +62,7 @@ static Elf64_Sym* elf_lookup_symbol() {
 static u64 elf_get_symval(Elf64_Ehdr* hdr, int table, u32 idx) {
 	if(table == SHN_UNDEF || idx == SHN_UNDEF) return 0;
 	Elf64_Shdr* symtab = elf_section(hdr, table);
+	if (!symtab->sh_entsize) return -1;
 
 	u32 symtab_entries = symtab->sh_size / symtab->sh_entsize;
 	if (idx >= symtab_entries) {
@@ -69,8 +70,8 @@ static u64 elf_get_symval(Elf64_Ehdr* hdr, int table, u32 idx) {
 		return -1;
 	}
 
-	int symaddr = (int)(size_t)hdr + symtab->sh_offset;
-	Elf64_Sym* symbol = &((Elf64_Sym*)(size_t)symaddr)[idx];
+	u64 symaddr = (u64)hdr + symtab->sh_offset; // Was truncated to an int
+	Elf64_Sym* symbol = &((Elf64_Sym*)symaddr)[idx];
 
     if(symbol->st_shndx == SHN_UNDEF) {
         // External symbol, lookup value
@@ -115,6 +116,10 @@ void elf_load_stage1(Elf64_Ehdr* hdr) {
 
 			if (section->sh_flags & SHF_ALLOC) {
 				void* m = kmalloc(section->sh_size);
+				if (!m) {
+					printf("Not enough memory for a section (%llu).\n", section->sh_size);
+					continue;
+				}
 				memset(m, 0, section->sh_size);
 
 				section->sh_offset = (u64)m - (u64)hdr;
@@ -124,60 +129,81 @@ void elf_load_stage1(Elf64_Ehdr* hdr) {
 	}
 }
 
-int elf_do_reloc(Elf64_Ehdr* hdr, Elf64_Rel* rel, Elf64_Shdr* reltab);
+static int elf_apply_reloc(Elf64_Ehdr* hdr, Elf64_Shdr* reltab, u64 r_offset, u64 r_info, i64 addend, bool has_addend);
 int elf_load_stage2(Elf64_Ehdr* hdr) {
 	Elf64_Shdr* shdr = elf_sheader(hdr);
 
 	for (u32 i = 0; i < hdr->e_shnum; i++) {
 		Elf64_Shdr* section = &shdr[i];
 
-		if (section->sh_type == SHT_REL) {
-			for (u32 idx = 0; idx < section->sh_size / section->sh_entsize; idx++) {
-				Elf64_Rel* rel = &((Elf64_Rel*)((u64)hdr + section->sh_offset))[idx];
+		// x86_64 objects use SHT_RELA, SHT_REL keeps the addend in the target
+		if ((section->sh_type != SHT_REL && section->sh_type != SHT_RELA) || !section->sh_entsize)
+			continue;
 
-				if (elf_do_reloc(hdr, rel, section) == -1) {
-					printf("Failed to relocate symbol.\n");
-					return -1;
-				}
+		for (u64 idx = 0; idx < section->sh_size / section->sh_entsize; idx++) {
+			u64 entry = (u64)hdr + section->sh_offset + idx * section->sh_entsize;
+			int ret;
+
+			if (section->sh_type == SHT_RELA) {
+				Elf64_Rela* rela = (Elf64_Rela*)entry;
+				ret = elf_apply_reloc(hdr, section, rela->r_offset, rela->r_info, rela->r_addend, true);
+			} else {
+				Elf64_Rel* rel = (Elf64_Rel*)entry;
+				ret = elf_apply_reloc(hdr, section, rel->r_offset, rel->r_info, 0, false);
+			}
+
+			if (ret == -1) {
+				printf("Failed to relocate symbol.\n");
+				return -1;
 			}
 		}
 	}
 	return 0;
 }
 
-# define DO_386_32(S, A)	((S) + (A))
-# define DO_386_PC32(S, A, P)	((S) + (A) - (P))
+int elf_do_reloc(Elf64_Ehdr* hdr, Elf64_Rel* rel, Elf64_Shdr* reltab)
+	{ return elf_apply_reloc(hdr, reltab, rel->r_offset, rel->r_info, 0, false); }
 
-int elf_do_reloc(Elf64_Ehdr* hdr, Elf64_Rel* rel, Elf64_Shdr* reltab) {
+/*
+	Applies one x86_64 relocation (the old code used the i386 R_386_* semantics, wrote
+	64-bit relocations as 32-bit, checked the symbol index of 0 instead of r_info and
+	returned the symbol value as an int)
+*/
+static int elf_apply_reloc(Elf64_Ehdr* hdr, Elf64_Shdr* reltab, u64 r_offset, u64 r_info, i64 addend, bool has_addend) {
 	Elf64_Shdr* target = elf_section(hdr, reltab->sh_info);
 
 	u64 addr = (u64)hdr + target->sh_offset;
-	int* ref = (int*)(addr + rel->r_offset);
+	u64 place = addr + r_offset;
 
 	u64 symval = 0;
-	if (ELF64_R_SYM(symval) != SHN_UNDEF) {
-		symval = elf_get_symval(hdr, reltab->sh_link, ELF64_R_SYM(rel->r_info));
-		if (symval == -1) return -1;
+	if (ELF64_R_SYM(r_info) != SHN_UNDEF) {
+		symval = elf_get_symval(hdr, reltab->sh_link, ELF64_R_SYM(r_info));
+		if (symval == (u64)-1) return -1;
 	}
 
-	switch (ELF64_R_TYPE(rel->r_info)) {
-		case R_386_NONE:
-			// No relocation
+	switch (ELF64_R_TYPE(r_info)) {
+		case R_X86_64_NONE:
 			break;
-		case R_386_32:
-			// Symbol + Offset
-			*ref = DO_386_32(symval, *ref);
+		case R_X86_64_64: // S + A
+			if (!has_addend) addend = *(i64*)place;
+			*(u64*)place = symval + addend;
 			break;
-		case R_386_PC32:
-			// Symbol + Offset - Section Offset
-			*ref = DO_386_PC32(symval, *ref, (u64)ref);
+		case R_X86_64_PC32:  // S + A - P
+		case R_X86_64_PLT32: // No PLT, same as PC32
+			if (!has_addend) addend = *(i32*)place;
+			*(i32*)place = (i32)(symval + addend - place);
+			break;
+		case R_X86_64_32:  // S + A (zero extended)
+		case R_X86_64_32S: // S + A (sign extended)
+			if (!has_addend) addend = *(i32*)place;
+			*(u32*)place = (u32)(symval + addend);
 			break;
 		default:
 			// Relocation type not supported, display error and return
-			printf("Unsupported Relocation Type (%llu).\n", ELF32_R_TYPE(rel->r_info));
+			printf("Unsupported Relocation Type (%llu).\n", (u64)ELF64_R_TYPE(r_info));
 			return -1;
 	}
-	return symval;
+	return 0;
 }
 
 static inline void* elf_load_rel(Elf64_Ehdr *hdr) {
@@ -197,33 +223,25 @@ void* elf_load_file(void* file) {
 		return NULL;
 	}
 	switch(hdr->e_type) {
-		case ET_EXEC:
+		case ET_EXEC: {
 			elf_load_stage1(hdr);
-			elf_load_stage2(hdr);
 			Elf64_Shdr* shdr = elf_sheader(hdr);
 
-			u64 data;
+			u64 data = 0;
 			for (u32 i = 0; i < hdr->e_shnum; i++) {
-				Elf64_Shdr section = shdr[i];
-
-				// printf("%s %d\n", elf_lookup_string(hdr, section.sh_name), section.sh_offset);
-				for (int i = 0; i < section.sh_size; i++) {
-					printf("%X ", *(u8*)(((u64)hdr + section.sh_offset) + i));
-				} printf("\n");
-				if (elf_lookup_string(hdr, section.sh_name)[1] == 'd') data = (u64)hdr + section.sh_offset;
+				const char* name = elf_lookup_string(hdr, shdr[i].sh_name);
+				if (name && name[0] && name[1] == 'd') data = (u64)hdr + shdr[i].sh_offset;
 			}
 			for (u32 i = 0; i < hdr->e_shnum; i++) {
-				Elf64_Shdr section = shdr[i];
-
-				printf("%s %d\n", elf_lookup_string(hdr, section.sh_name), section.sh_offset);
-				for (int i = 0; i < section.sh_size; i++) {
-					printf("%X ", *(u8*)(((u64)hdr + section.sh_offset) + i));
-				} printf("\n");
-				if (elf_lookup_string(hdr, section.sh_name)[1] == 't') {
-					create_process(hdr + section.sh_offset, (u64)hdr + section.sh_offset, (void*)data, data);
+				const char* name = elf_lookup_string(hdr, shdr[i].sh_name);
+				if (name && name[0] && name[1] == 't') {
+					// (u64)hdr, not hdr: pointer arithmetic on an Elf64_Ehdr* scaled the offset by 64
+					u64 text = (u64)hdr + shdr[i].sh_offset;
+					create_process((void*)text, text, (void*)data, data);
 				}
 			}
 			return NULL;
+		}
 		case ET_REL:
 			return elf_load_rel(hdr);
 	}

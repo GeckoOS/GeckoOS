@@ -13,11 +13,13 @@
 #include <colors.h>
 #include <partition/partition.h>
 #include <fs/fs.h>
-#include "drivers/drives.h"
-#include "sys/types.h"
-#include "sys/errno.h"
+#include <drivers/drives.h>
+#include <sys/types.h>
+#include <sys/errno.h>
 
 #define IS_CLUSTER_VALID(x) (x >= 2 && x < FAT32_CLUSTER_BAD)
+
+#define RO_MACRO(fs) if (IS_PARTITION_READ_ONLY(fs->partition) && !IS_PARTITION_FORCE_WRITING(fs->partition)) return -ENODEV; // Partition in read only and force writing is disabled
 
 typedef struct __attribute__((packed)) {
     u8  name[8];
@@ -107,6 +109,9 @@ static u32 fat32_alloc_cluster(struct kdrive_t *drive, FAT32_Volume *pvol)
     u32 fat_sectors      = pvol->sectors_per_fat;
     u32 entries_per_sector = drive->sector_size / 4;
     u8  tmp[512];
+    // The last FAT sector can have entries past the end of the data region
+    u32 max_cluster = (pvol->total_sectors - (pvol->data_lba - pvol->partition_lba)) /
+                      pvol->bpb.sectors_per_cluster + 1;
 
     for (u32 s = 0; s < fat_sectors; s++) {
         if (drive->read((void*)drive, pvol->fat_lba + s, 1, tmp) < 0) return 0;
@@ -114,6 +119,7 @@ static u32 fat32_alloc_cluster(struct kdrive_t *drive, FAT32_Volume *pvol)
             u32 val     = *(u32 *)(tmp + e * 4) & FAT32_CLUSTER_MASK;
             u32 cluster = s * entries_per_sector + e;
             if (cluster < 2) continue;
+            if (cluster > max_cluster) return 0; // disk full
             if (val == FAT32_CLUSTER_FREE) {
                 // Mark as EOC, preserving top nibble
                 u32 existing = *(u32 *)(tmp + e * 4);
@@ -163,7 +169,7 @@ static void encode_83_name(char *name, u8 *raw8, u8 *raw3)
     for (i = 0; name[i]; i++) if (name[i] == '.') dot = i;
 
     int base_len = (dot >= 0) ? dot : (int)strlen(name);
-    // if (base_len > 8) base_len = 8;
+    if (base_len > 8) base_len = 8; // raw8 is only 8 bytes long
     for (i = 0; i < base_len; i++) {
         char c = name[i];
         if (c >= 'a' && c <= 'z') c -= 32;
@@ -294,6 +300,8 @@ static u32 fat32_get_cluster(struct kdrive_t *drive, FAT32_Volume *pvol, u32 fir
 }
 
 size_t fat32_write_file(struct drive_file_t* file, size_t offset, const u8 *content, size_t len) {
+    RO_MACRO(file->fs);
+
     struct kdrive_t *drive = file->fs->drive;
     FAT32_Volume *pvol = file->fs->userdata1;
 
@@ -304,8 +312,6 @@ size_t fat32_write_file(struct drive_file_t* file, size_t offset, const u8 *cont
 
     if (len > ULONG_MAX - offset)
         return 0;
-
-    size_t end = offset + len;
 
     u32 first_cluster = file->userdata2;
 
@@ -360,17 +366,22 @@ size_t fat32_write_file(struct drive_file_t* file, size_t offset, const u8 *cont
     if (offset + written > file->file_size)
         file->file_size = offset + written;
 
+    // Update the existing directory entry (keeping its name, attributes and creation date)
+    u8 dir_sector[512];
     FAT32_DirEntry entry;
-    memset(&entry, 0, sizeof(entry));
-    encode_83_name(file->name, entry.name, entry.ext);
-    entry.attributes         = FAT32_ATTR_ARCHIVE;
+    if (drive->read((void*)drive, file->userdata3, 1, dir_sector) < 0)
+        return written;
+    entry = ((FAT32_DirEntry *)dir_sector)[file->userdata4];
+
+    entry.attributes        |= FAT32_ATTR_ARCHIVE;
     entry.first_cluster_high = (u16)(first_cluster >> 16);
     entry.first_cluster_low  = (u16)(first_cluster & 0xFFFF);
-    entry.file_size          = (u32)end + file->file_size;
+    entry.file_size          = (u32)file->file_size;
     entry.write_date         = (u16)((44 << 9) | (1 << 5) | 1);
-    entry.create_date        = entry.write_date;
 
-    return fat32_write_dir_entry(drive, file->userdata3, file->userdata4, &entry);
+    fat32_write_dir_entry(drive, file->userdata3, file->userdata4, &entry);
+
+    return written; // Callers (vfs) expect the number of bytes written
 }
 
 typedef struct {
@@ -430,6 +441,8 @@ static int dir_search_cb(FAT32_DirEntry *e, u32 lba,
 int fat32_create_file(struct drive_fs_t *fs, u32 dir_cluster, char *name,
                        const u8 *content, size_t len)
 {
+    RO_MACRO(fs)
+
     FAT32_Volume   *pvol  = (FAT32_Volume *)fs->userdata1;
     struct kdrive_t *drive = fs->drive;
 
@@ -464,7 +477,8 @@ int fat32_create_file(struct drive_fs_t *fs, u32 dir_cluster, char *name,
 
 int fat32_delete_file(struct drive_fs_t *fs, char *name)
 {
-    if (!fs) return -EINVAL;
+    RO_MACRO(fs)
+
     FAT32_Volume   *pvol  = (FAT32_Volume *)fs->userdata1;
     struct kdrive_t *drive = fs->drive;
 
@@ -491,7 +505,8 @@ int fat32_delete_file(struct drive_fs_t *fs, char *name)
 //ember2819
 int fat32_mkdir(struct drive_fs_t *fs, u32 dir_cluster, const char *name)
 {
-    if (!fs || !name) return -EINVAL;
+    RO_MACRO(fs)
+
     FAT32_Volume   *pvol  = (FAT32_Volume *)fs->userdata1;
     struct kdrive_t *drive = fs->drive;
 
@@ -508,12 +523,39 @@ int fat32_mkdir(struct drive_fs_t *fs, u32 dir_cluster, const char *name)
     encode_83_name((char*)name, entry.name, entry.ext); // Limits the filename size to 8
     entry.attributes         = FAT32_ATTR_DIRECTORY;
     entry.write_date         = (u16)((44 << 9) | (1 << 5) | 1);
+    entry.create_date        = entry.write_date;
 
     u32 cluster = fat32_alloc_cluster(drive, pvol);
-    entry.first_cluster_low = cluster & 0xFFFF;
-    entry.first_cluster_high = cluster << 16;
+    if (!cluster) return -ENOSPC;
+    entry.first_cluster_low  = cluster & 0xFFFF;
+    entry.first_cluster_high = cluster >> 16;
 
-    // printf("allocated cluster: %x\n", cluster);
+    // A new directory cluster must be zeroed (otherwise old data shows up as entries)
+    // and start with the "." and ".." entries
+    u8 dir_sector[512];
+    u32 lba = cluster_to_lba(pvol, cluster);
+    memset(dir_sector, 0, sizeof(dir_sector));
+    for (u32 sec = 1; sec < pvol->bpb.sectors_per_cluster; sec++)
+        drive->write((void*)drive, lba + sec, 1, dir_sector);
+
+    FAT32_DirEntry *dot = (FAT32_DirEntry *)dir_sector;
+    memset(dot[0].name, ' ', 8); memset(dot[0].ext, ' ', 3);
+    dot[0].name[0]            = '.';
+    dot[0].attributes         = FAT32_ATTR_DIRECTORY;
+    dot[0].first_cluster_low  = entry.first_cluster_low;
+    dot[0].first_cluster_high = entry.first_cluster_high;
+    dot[0].write_date         = entry.write_date;
+
+    u32 parent = (dir_cluster == pvol->root_cluster) ? 0 : dir_cluster; // ".." of a root child is 0
+    memset(dot[1].name, ' ', 8); memset(dot[1].ext, ' ', 3);
+    dot[1].name[0]            = '.';
+    dot[1].name[1]            = '.';
+    dot[1].attributes         = FAT32_ATTR_DIRECTORY;
+    dot[1].first_cluster_low  = parent & 0xFFFF;
+    dot[1].first_cluster_high = parent >> 16;
+    dot[1].write_date         = entry.write_date;
+
+    if (drive->write((void*)drive, lba, 1, dir_sector) < 0) return -EIO;
 
     return fat32_write_dir_entry(drive, ctx.found_lba, ctx.found_idx, &entry);
 }
@@ -571,6 +613,7 @@ static int enum_fill_cb(FAT32_DirEntry *e, u32 lba,
     if (e->attributes & FAT32_ATTR_VOLUME_ID) return 0;
     if ((e->attributes & FAT32_ATTR_LFN) == FAT32_ATTR_LFN) return 0;
 
+    if (ctx->idx >= ctx->count) return 1; // The directory changed between both passes
     drive_entry_t *entry = &ctx->entries[ctx->idx];
     u32 cluster = ((u32)e->first_cluster_high << 16) | e->first_cluster_low;
 
@@ -579,8 +622,10 @@ static int enum_fill_cb(FAT32_DirEntry *e, u32 lba,
         entry->dir.fs   = ctx->fs;
         entry->dir.userdata2 = cluster;
         entry->dir.get_entries = fat32_fs_get_dir_entries;
-        entry->file.userdata3  = lba;
-        entry->file.userdata4  = idx_in_sec;
+        entry->dir.userdata1   = ctx->pvol;
+        // Use the dir fields: file.userdata4 overlaps (and clobbered) dir.get_entries
+        entry->dir.userdata3   = lba;
+        entry->dir.userdata4   = idx_in_sec;
         format_83_name(e->name, e->ext, entry->dir.name);
     } else {
         entry->type            = ENTRY_FILE;
@@ -616,6 +661,7 @@ struct fs_entries_t fat32_get_dir_entries(struct drive_fs_t *fs, u32 dir_cluster
     if (ctx.count == 0) return result;
 
     ctx.entries  = kmalloc(ctx.count * sizeof(drive_entry_t));
+    if (!ctx.entries) return result;
     memset(ctx.entries, 0, ctx.count * sizeof(drive_entry_t));
     ctx.idx      = 0;
     ctx.counting = 0;
@@ -623,7 +669,7 @@ struct fs_entries_t fat32_get_dir_entries(struct drive_fs_t *fs, u32 dir_cluster
     fat32_dir_iterate(fs->drive, pvol, dir_cluster, tmp,
                       enum_fill_cb, &ctx);
 
-    result.count   = ctx.count;
+    result.count   = ctx.idx; // What was actually filled
     result.entries = ctx.entries;
     return result;
 }
@@ -645,7 +691,8 @@ struct drive_fs_t *fat32_drive_open(struct kdrive_t *drive,
         return NULL;
     memcpy(&volume.bpb, sector_buf, sizeof(FAT32_BPB));
 
-    if (volume.bpb.bytes_per_sector == 0 || volume.bpb.sectors_per_cluster == 0) {
+    if (volume.bpb.bytes_per_sector != drive->sector_size || volume.bpb.bytes_per_sector > 512 ||
+        volume.bpb.sectors_per_cluster == 0 || volume.bpb.num_fats == 0 || volume.bpb.root_cluster < 2) {
         printf("FAT32] Error: invalid BPB (zero bytes/sector or sectors/cluster)\n");
         goto error;
     }
@@ -665,9 +712,16 @@ struct drive_fs_t *fat32_drive_open(struct kdrive_t *drive,
 
     struct drive_fs_t *filesystem = kmalloc(sizeof(struct drive_fs_t));
     FAT32_Volume      *pvolume    = kmalloc(sizeof(FAT32_Volume));
+    if (!filesystem || !pvolume) {
+        kfree(filesystem);
+        kfree(pvolume);
+        goto error;
+    }
+    memset(filesystem, 0, sizeof(struct drive_fs_t));
     memcpy(pvolume, &volume, sizeof(FAT32_Volume));
 
     filesystem->drive       = drive;
+    filesystem->partition   = partition;
     filesystem->userdata1   = pvolume;
 
     filesystem->root_dir.name[0] = '/';
@@ -687,8 +741,9 @@ error:
 
 struct drive_fs_t *fat32_drive_close(struct drive_fs_t *fs)
 {
-    kfree(fs->drive);
+    // fs->drive belongs to the drives list, not to this filesystem
     kfree(fs->userdata1);
+    fs->userdata1 = NULL;
 
     return fs;
 }
@@ -699,6 +754,10 @@ size_t fat32_file_read(struct drive_file_t* file, u32 offset, size_t len, u8 *bu
     size_t cluster_size  = (size_t)pvol->bpb.bytes_per_sector *
                            pvol->bpb.sectors_per_cluster;
     u32 current_cluster = (u32)file->userdata2;
+
+    // Don't read past the end of the file (the rest of the cluster is garbage)
+    if (offset >= file->file_size) return 0;
+    if (len > file->file_size - offset) len = file->file_size - offset;
 
     // Skip clusters to reach the requested offset
     u32 clusters_to_skip = (u32)(offset / cluster_size);

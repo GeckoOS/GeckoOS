@@ -1,7 +1,7 @@
 #pragma once
 
-#include "drivers/usb.h"
-#include "sys/types.h"
+#include <drivers/usb.h>
+#include <sys/types.h>
 
 #define BOOT_PROTOCOL 0
 #define REPORT_PROTOCOL 1

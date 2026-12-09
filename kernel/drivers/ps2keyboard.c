@@ -2,8 +2,8 @@
 
 // PS/2 keyboard driver
 
-#include "drivers/input.h"
-#include "drivers/ps2.h"
+#include <drivers/input.h>
+#include <drivers/ps2.h>
 #include <drivers/ps2keyboard.h>
 #include <arch/x86_64/irq.h>
 #include <drivers/vga.h>

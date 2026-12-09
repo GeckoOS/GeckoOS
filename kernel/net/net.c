@@ -20,6 +20,7 @@ void net_init(void) {
 }
 
 void net_send_frame(u8 dst_mac[6], u16 ether_type, const void *payload, u16 len) {
+    if (len > sizeof(tx_buf) - sizeof(eth_frame_t)) return;
     eth_frame_t *frame = (eth_frame_t *)tx_buf;
     for (int i = 0; i < 6; i++) {
         frame->dst[i] = dst_mac[i];
@@ -36,14 +37,13 @@ void net_handle_packet(u8 *data, u16 len) {
     eth_frame_t *frame = (eth_frame_t *)data;
     u16 type = __builtin_bswap16(frame->ether_type);
 
-    int for_us = 1;
+    // Either exactly our MAC or the broadcast address (the old per byte check accepted mixes of both)
+    int ours = 1, broadcast = 1;
     for (int i = 0; i < 6; i++) {
-        if (frame->dst[i] != net_mac[i] && frame->dst[i] != 0xFF) {
-            for_us = 0;
-            break;
-        }
+        if (frame->dst[i] != net_mac[i]) ours = 0;
+        if (frame->dst[i] != 0xFF) broadcast = 0;
     }
-    if (!for_us) return;
+    if (!ours && !broadcast) return;
 
     switch (type) {
     case ETHER_TYPE_ARP:

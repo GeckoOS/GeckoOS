@@ -1,14 +1,15 @@
-#include "drivers/apic/ioapic.h"
-#include "drivers/acpi/acpi-driver.h"
-#include "drivers/apic/lapic.h"
-#include "drivers/vga.h"
-#include "mem/paging.h"
-#include "terminal/terminal.h"
-#include "terminal/printf.h"
-#include "sys/types.h"
+#include <drivers/apic/ioapic.h>
+#include <drivers/acpi/acpi-driver.h>
+#include <drivers/apic/lapic.h>
+#include <drivers/vga.h>
+#include <mem/paging.h>
+#include <terminal/terminal.h>
+#include <terminal/printf.h>
+#include <sys/types.h>
 
 //the modified virtual adress by virtual mapping
 volatile u32 *ioapic;
+static u32 ioapic_max_redir = 0;
 //the original physical base given by the madt table
 
 //reading a register form the ioapic
@@ -51,8 +52,9 @@ void ioapic_init()
 {
 
     // Map IOAPIC physical address to virtual memory
-    if (!global_acpi->acpi_ioapic_base) {
-        printc("No IOAPIC found in ACPI tables", VGA_COLOR_RED);
+    if (!global_acpi || !global_acpi->acpi_ioapic_base) {
+        printc("No IOAPIC found in ACPI tables\n", VGA_COLOR_RED);
+        return; // Don't map and write to physical address 0
     }
 
     uintptr_t ioapic_virt = (uintptr_t)global_acpi->acpi_ioapic_base;
@@ -65,6 +67,7 @@ void ioapic_init()
     // Get IOAPIC version and maximum redirection entries
     u32 version = ioapic_read(IOAPIC_REG_VER);
     u32 max_redir =(version >> 16) & 0xFF; // Max redirection entry index(pins on card)
+    ioapic_max_redir = max_redir;
     #ifdef DEBUG
         set_printf_color(VGA_COLOR_DARK_GREY);
             printf("IOAPIC: version=%x, max_redir=%u\n", version & 0xFF, max_redir);
@@ -86,6 +89,7 @@ void ioapic_redirect_irq(int gsi, int vector, u16 flags)
 
     // Need to find which IOAPIC handles this GSI
     // For single IOAPIC, using GSI as pin
+    if (!ioapic || gsi < 0 || (u32)gsi > ioapic_max_redir) return;
     u8 pin = gsi;
 
     u8 polarity = (flags & 0x3) == 3 ? 1 : 0;        // Active low if 3

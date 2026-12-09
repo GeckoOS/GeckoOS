@@ -1,10 +1,10 @@
-#include "arch/x86_64/isr.h"
+#include <arch/x86_64/isr.h>
 #include <gk/io.h>
-#include "terminal/printf.h"
-#include "drivers/framebuffer.h"
-#include "sys/types.h"
-#include <stdbool.h>
-#include <stddef.h>
+#include <drivers/vga.h>
+#include <terminal/printf.h>
+#include <drivers/framebuffer.h>
+#include <sys/types.h>
+#include <terminal/terminal.h>
 #include <sys/std.h>
 #include <mem/physical_mem.h>
 #include <mem/paging.h>
@@ -101,7 +101,14 @@ bool vmm_init(void)
     page_table_t *pml4 = alloc_table();
     if (!pml4) return false;
 
-    for (u64 phys = 0; phys < 0x1000000; phys += PAGE_SIZE) {
+    // Identity map the low memory, the kernel heap and 16 MiB after it (the PMM hands
+    // out the lowest free frames first and they are used through their physical address)
+    u64 identity_end = 0x1000000;
+    u64 heap_map_end = ALIGN((u64)get_kalloc_end(), PAGE_SIZE) + 0x1000000;
+    if (heap_map_end > identity_end)
+        identity_end = heap_map_end;
+
+    for (u64 phys = 0; phys < identity_end; phys += PAGE_SIZE) {
         if (!vmm_map(pml4, phys, phys, PTE_PRESENT | PTE_WRITABLE))
             return false;
     }
@@ -154,37 +161,47 @@ u64 mmio_map(u64 phys, u64 size) // Returns a virtual address
 int mmio_unmap(u64 virt, u64 size) {
     page_table_t *pml4 = vmm_get_pml4();
     if (!pml4) return -1;
-    
+
     u64 virt_aligned = virt & ~(PAGE_SIZE - 1);
     u64 offset = virt - virt_aligned;
     u64 pages = (size + offset + PAGE_SIZE - 1) / PAGE_SIZE;
-    
+
     for (u64 i = 0; i < pages; i++) {
         // Unmap the page (set entry to 0)
         vmm_unmap(pml4, virt_aligned + i * PAGE_SIZE) ;
     }
-    
+
     return 0;
 }
 
 // Panic (Page fault)
 
 void page_fault(registers_t* regs) {
-    u64 faulting_address;
-    asm volatile("movq %%cr2, %0" : "=r" (faulting_address));
+    u64 cr2;
+    asm volatile("movq %%cr2, %0" : "=r" (cr2));
 
-    int present   = !(regs->err_code & 0x1); // Page not present
+    int present   = regs->err_code & 0x1;    // Protection violation (page was present)
     int rw = regs->err_code & 0x2;           // Write operation?
     int us = regs->err_code & 0x4;           // Processor was in user-mode?
     int reserved = regs->err_code & 0x8;     // Overwritten CPU-reserved bits of page entry?
     int id = regs->err_code & 0x10;          // Caused by an instruction fetch?
     ((void)id);
 
+    reset_writting_pos();
+
+    set_printf_color(VGA_COLOR_LIGHT_BLUE);
+
     printf("Page fault! ( ");
-    if (present) {printf("present ");}
-    if (rw) {printf("read-only ");}
-    if (us) {printf("user-mode ");}
-    if (reserved) {printf("reserved ");}
-    printf(") at 0x%p\nHalting...", faulting_address);
+
+    if (present) printf("protection-violation ");
+    else printf("not-present ");
+    if (rw) printf("write ");
+    else printf("read ");
+    if (us) printf("user-mode ");
+    if (reserved) printf("reserved ");
+
+    printf(") at ");
+    set_printf_color(VGA_COLOR_CYAN);
+    printf("0x%llx", cr2);
     for (;;) halt();
-} 
+}

@@ -2,7 +2,7 @@
 #ifndef EDITOR_H
 #define EDITOR_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 #include <fs/fs.h>
 
 // Maximum file size the editor can handle

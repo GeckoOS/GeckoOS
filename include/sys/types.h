@@ -49,6 +49,11 @@ typedef long long          i64;
 typedef unsigned short     u16;
 typedef short              i16;
 
+typedef struct {
+   u64 high;
+   u64 low;
+} u128;
+
 #ifndef _UINTPTR_T
 typedef __UINTPTR_TYPE__ uintptr_t;
 #define _UINTPTR_T

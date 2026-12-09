@@ -1,13 +1,13 @@
-#include "fs/vfs.h"
-#include "fs/types/fat32_vfs.h"
-#include "fs/types/devfs.h"
-#include "fs/fs.h"
-#include "mem/mmu.h"
-#include "sys/std.h"
-#include "sys/types.h"
+#include <fs/vfs.h>
+#include <fs/types/fat32_vfs.h>
+#include <fs/types/devfs.h>
+#include <fs/fs.h>
+#include <mem/mmu.h>
+#include <sys/std.h>
+#include <sys/types.h>
 #include <terminal/printf.h>
-#include "sys/errno.h"
-#include "terminal/terminal.h"
+#include <sys/errno.h>
+#include <terminal/terminal.h>
 
 struct vfs_inode_ops* vfs_ops[4]; // 0 = FAT32, 1 = devfs
 
@@ -19,6 +19,7 @@ void vfs_fat32_init() {
     if (vfs_ops[VFS_OPS_FAT32]) return;
 
     struct vfs_inode_ops* ops = (vfs_ops[VFS_OPS_FAT32] = kmalloc(sizeof(struct vfs_inode_ops)));
+    memset(ops, 0, sizeof(struct vfs_inode_ops)); // Unset operations must be NULL, not garbage
     ops->read = fat32_vfs_read_file;
     ops->lookup = fat32_vfs_lookup;
     ops->write = fat32_vfs_write_file;
@@ -30,6 +31,7 @@ void vfs_devfs_init() {
     if (vfs_ops[VFS_OPS_DEVFS]) return;
 
     struct vfs_inode_ops* ops = (vfs_ops[VFS_OPS_DEVFS] = kmalloc(sizeof(struct vfs_inode_ops)));
+    memset(ops, 0, sizeof(struct vfs_inode_ops)); // Unset operations must be NULL, not garbage
     ops->read = devfs_vfs_read;
     ops->lookup = devfs_vfs_lookup;
     ops->write = devfs_vfs_write;
@@ -70,13 +72,21 @@ struct vfs_inode* vfs_inode_create(struct vfs_filesystem* fs, u64 ino) {
 }
 int vfs_add_fs(struct drive_fs_t* fs) {
     int index = 0;
-    while (vfs[index]) index++;
+    while (index < 16 && vfs[index]) index++;
+    if (index >= 16) return -ENOMEM;
 
-    struct vfs_filesystem* filesystem = (vfs[index] = kmalloc(sizeof(struct vfs_filesystem)));
+    struct vfs_filesystem* filesystem = kmalloc(sizeof(struct vfs_filesystem));
+    if (!filesystem) return -ENOMEM;
+    memset(filesystem, 0, sizeof(struct vfs_filesystem));
     memcpy(filesystem->name, fs->volume_name, sizeof(fs->volume_name));
 
     filesystem->root = kmalloc(sizeof(struct vfs_inode));
+    if (!filesystem->root) {
+        kfree(filesystem);
+        return -ENOMEM;
+    }
     memset(filesystem->root, 0, sizeof(struct vfs_inode));
+    vfs[index] = filesystem;
 
     filesystem->root->fs = filesystem;
     filesystem->root->mode = VFS_DIR;
@@ -87,37 +97,47 @@ int vfs_add_fs(struct drive_fs_t* fs) {
     return index;
 }
 int vfs_add_vfs(struct vfs_filesystem* fs) {
+    if (!fs) return -EINVAL;
+
     int index = 0;
-    while (vfs[index]) index++;
+    while (index < 16 && vfs[index]) index++;
+    if (index >= 16) return -ENOMEM;
 
     vfs[index] = fs;
 
     return index;
 }
 
-struct vfs_filesystem* get_vfs_(int index) { return vfs[index]; }
+struct vfs_filesystem* get_vfs_(int index) { return (index >= 0 && index < 16) ? vfs[index] : NULL; }
 void vfs_set_root_(struct vfs_filesystem* vfs) { root_vfs = vfs; }
 
-int vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer)
-    { return inode->ops->lookup(inode, name, buffer); }
+int vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer) {
+    if (!inode || !inode->ops || !inode->ops->lookup) return -ENOENT;
+    return inode->ops->lookup(inode, name, buffer);
+}
 
 int vfs_lookup_path(const char* path, struct vfs_inode** buffer) {
+    if (!path || !root_vfs) return -EINVAL;
+
     char tmp[PATH_MAX];
+    char* saveptr = NULL;
     strncpy(tmp, path, PATH_MAX - 1);
     tmp[PATH_MAX - 1] = 0;
 
-    char* tok = strtok(tmp, "/");
+    char* tok = strtok_r(tmp, "/", &saveptr);
 
     struct vfs_inode* search_in = root_vfs->root;
     if (!search_in) return -EINVAL;
 
     while (tok) {
+        struct vfs_inode* found = NULL;
         if (search_in->mount)
             search_in = search_in->mount->root;
-        if (vfs_lookup(search_in, tok, &search_in) != 0)
+        if (vfs_lookup(search_in, tok, &found) != 0)
             return -ENOENT;
+        search_in = found;
 
-        tok = strtok(NULL, "/");
+        tok = strtok_r(NULL, "/", &saveptr);
     }
     *buffer = search_in;
 
@@ -125,7 +145,7 @@ int vfs_lookup_path(const char* path, struct vfs_inode** buffer) {
 }
 
 size_t vfs_read(struct vfs_inode* inode, u8* buffer, size_t count, size_t offset)
-    { return inode->mode == VFS_FILE ? inode->ops->read(inode, offset, buffer, count) : -EISDIR; }
+    { return inode->mode != VFS_DIR ? inode->ops->read(inode, offset, buffer, count) : -EISDIR; }
 size_t vfs_read_path(const char* path, u8* buffer, size_t count, size_t offset) {
     struct vfs_inode* inode;
     if (0 != vfs_lookup_path(path, &inode)) return -ENOENT;
@@ -135,7 +155,7 @@ size_t vfs_read_path(const char* path, u8* buffer, size_t count, size_t offset) 
 }
 
 size_t vfs_write(struct vfs_inode* inode, const u8* buffer, size_t count, size_t offset)
-    { return inode->mode == VFS_FILE ? inode->ops->write(inode, offset, buffer, count) : -EISDIR; }
+    { return inode->mode != VFS_DIR ? inode->ops->write(inode, offset, buffer, count) : -EISDIR; }
 size_t vfs_write_path(const char* path, const u8* buffer, size_t count, size_t offset) {
     struct vfs_inode* inode;
     if (0 != vfs_lookup_path(path, &inode)) return -ENOENT;
@@ -172,35 +192,64 @@ int vfs_umount(const char* name) {
 }
 
 int vfs_mkdir(struct vfs_inode* inode, const char* name) {
-    if (!inode) return -EINVAL;
+    if (!inode || !inode->ops || !inode->ops->mkdir) return -EINVAL;
     return inode->ops->mkdir(inode, name);
+}
+
+/*
+    Walks every component of path but the last one (which must not exist) and
+    returns its parent directory and its name
+*/
+static int vfs_resolve_parent(char* tmp, struct vfs_inode** parent, char** name) {
+    char* saveptr = NULL;
+    char* tok = strtok_r(tmp, "/", &saveptr);
+
+    if (!root_vfs) return -EINVAL;
+    struct vfs_inode* search_in = root_vfs->root;
+    if (!search_in || !tok) return -EINVAL;
+
+    while (tok) {
+        char* next = strtok_r(NULL, "/", &saveptr);
+        struct vfs_inode* found = NULL;
+
+        if (search_in->mount)
+            search_in = search_in->mount->root;
+
+        if (vfs_lookup(search_in, tok, &found) != 0) {
+            if (next) return -ENOENT; // A directory in the middle of the path doesn't exist
+            *parent = search_in;
+            *name = tok;
+            return 0;
+        }
+        if (!next) return -EEXIST;
+        if (found->mode != VFS_DIR) return -ENOTDIR;
+
+        search_in = found;
+        tok = next;
+    }
+
+    return -EINVAL;
 }
 
 int vfs_mkdir_path(const char* path) {
     if (!path) return -EINVAL;
 
     char tmp[PATH_MAX];
+    struct vfs_inode* parent;
+    char* name;
+    int ret;
+
     strncpy(tmp, path, PATH_MAX - 1);
     tmp[PATH_MAX - 1] = 0;
-    char* tok = strtok(tmp, "/");
 
-    struct vfs_inode* search_in = root_vfs->root;
-    if (!search_in) return -EINVAL;
+    if ((ret = vfs_resolve_parent(tmp, &parent, &name)) != 0)
+        return ret;
 
-    while (tok) {
-        if (search_in->mount)
-            search_in = search_in->mount->root;
-        if (vfs_lookup(search_in, tok, &search_in) != 0)
-            return vfs_mkdir(search_in, tok);
-
-        tok = strtok(NULL, "/");
-    }
-
-    return -ENOMEM;
+    return vfs_mkdir(parent, name);
 }
 
 int vfs_delete(struct vfs_inode* inode) {
-    if (!inode) return -EINVAL;
+    if (!inode || !inode->ops || !inode->ops->delete) return -EINVAL;
 
     return inode->ops->delete(inode);
 }
@@ -213,16 +262,17 @@ struct vfs_file* vfs_open_path(const char* path, u32 flags) {
     if (VFS_DIR == inode->mode) return NULL;
 
     file = kmalloc(sizeof(struct vfs_file));
-    if (!file) goto file_kmalloc_err;
+    if (!file) goto err;
     memset(file, 0, sizeof(struct vfs_file));
 
     file->inode = inode;
     file->flags = flags;
 
     return file;
-
-file_kmalloc_err:
-    pretty_printf("var file: no memory available")
+err:
+#ifdef DEBUG
+    dprintf("memory allocator failed (no mem available)\n");
+#endif
 
     return NULL;
 }
@@ -251,7 +301,7 @@ int vfs_read_file(struct vfs_file* file, u8* buffer, size_t count) {
     if (!(file->flags & P_FILE_R)) return -EBADF;
 
     int ret = vfs_read(file->inode, buffer, count, file->offset);
-    file->offset += count;
+    if (ret > 0) file->offset += ret; // Only advance by what was actually read
 
     return ret;
 }
@@ -259,7 +309,7 @@ int vfs_write_file(struct vfs_file* file, const u8* buffer, size_t count) {
     if (!(file->flags & P_FILE_W)) return -EBADF;
 
     int ret = vfs_write(file->inode, buffer, count, file->offset);
-    file->offset += count;
+    if (ret > 0) file->offset += ret;
 
     return ret;
 }
@@ -267,34 +317,32 @@ int vfs_write_file(struct vfs_file* file, const u8* buffer, size_t count) {
 void vfs_close(struct vfs_file* file)
     { kfree(file); }
 
-int vfs_create(struct vfs_inode* inode, const char* name)
-    { return inode->ops->create(inode, name); }
+int vfs_create(struct vfs_inode* inode, const char* name) {
+    if (!inode || !inode->ops || !inode->ops->create) return -EINVAL;
+    return inode->ops->create(inode, name);
+}
 
 int vfs_create_path(const char* path) {
+    if (!path) return -EINVAL;
+
     char tmp[PATH_MAX];
-    char* tok;
-    struct vfs_inode* inode;
+    struct vfs_inode* parent;
+    char* name;
+    int ret;
 
     strncpy(tmp, path, PATH_MAX - 1);
     tmp[PATH_MAX - 1] = 0;
 
-    tok = strtok(tmp, "/");
-    inode = root_vfs->root; // Started looking the path from the root directory
+    if ((ret = vfs_resolve_parent(tmp, &parent, &name)) != 0)
+        return ret;
 
-    while (tok) {
-        if (inode->mount)
-            inode = inode->mount->root;
-        if (vfs_lookup(inode, tok, &inode) != 0)
-            return vfs_create(inode, tok);
-
-        tok = strtok(NULL, "/");
-    }
-
-    return -ENOMEM;
+    return vfs_create(parent, name);
 }
 
 struct vfs_dir* vfs_opendir(struct vfs_inode* inode) {
-    if (inode->mode != VFS_DIR) return NULL;
+    if (!inode) return NULL;
+    if (inode->mount) inode = inode->mount->root;
+    if (inode->mode != VFS_DIR || !inode->ops || !inode->ops->opendir) return NULL;
     return inode->ops->opendir(inode);
 }
 
@@ -303,5 +351,5 @@ struct vfs_dir* vfs_opendir_path(const char* path) {
     if (vfs_lookup_path(path, &inode) != 0)
         return NULL;
 
-    return inode->ops->opendir(inode);
+    return vfs_opendir(inode);
 }

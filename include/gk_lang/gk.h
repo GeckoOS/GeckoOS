@@ -7,7 +7,7 @@
 // Python-like syntax (Literally python btw)
 
 #ifdef GK_HOSTED
-#include "sys/types.h"
+#include <sys/types.h>
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -28,7 +28,7 @@ static inline int gk_hosted_getline(char* buf, int max) {
 }
 
 #else
-#include "sys/types.h"
+#include <sys/types.h>
 #include <stdbool.h>
 #include <colors.h>
 void printc(char* data, u8 color);

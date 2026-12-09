@@ -4,9 +4,10 @@
 
 #include <partition/partition.h>
 #include <drivers/drives.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 #define FILENAME_MAX 256
+//Virtual file system 
 
 // nfoxers - forward declaration to fix -Wvisibility
 struct drive_file_t;
@@ -74,7 +75,10 @@ struct fs_entries_t
 struct drive_fs_t
 {
 	char volume_name[32];
+	
 	struct kdrive_t *drive;
+	struct partition_t* partition;
+
 	void *userdata1;
 	size_t userdata2;
 	struct drive_dir_t root_dir;
@@ -83,7 +87,7 @@ struct drive_fs_t
 struct drive_fs_t *fs_partition_open( struct kdrive_t *drive, struct partition_t *partition );
 void fs_free_entries( struct fs_entries_t *entries );
 
-int fsmount(int drive);
+int fsmount(struct kdrive_t* d);
 
 extern struct drive_fs_t* fss[16];
 extern int actual_fs;

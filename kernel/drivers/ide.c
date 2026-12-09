@@ -1,11 +1,11 @@
-#include "drivers/drives.h"
-#include "drivers/pit.h"
-#include "mem/mmu.h"
+#include <drivers/drives.h>
+#include <drivers/pit.h>
+#include <mem/mmu.h>
 #include <gk/io.h>
-#include "drivers/ide.h"
-#include "sys/types.h"
-#include "terminal/printf.h"
-#include "sys/std.h"
+#include <drivers/ide.h>
+#include <sys/types.h>
+#include <terminal/printf.h>
+#include <sys/std.h>
 
 static u8 ide_buf[2048];
 volatile unsigned static char ide_irq_invoked = 0;
@@ -46,7 +46,7 @@ void ide_write(u8 channel, u8 reg, u8 data) {
 }
 
 u8 ide_read(u8 channel, u8 reg) {
-    u8 result;
+    u8 result = 0;
     if (reg > 0x07 && reg < 0x0C)
         ide_write(channel, ATA_REG_CONTROL, 0x80 | channels[channel].nIEN);
     if (reg < 0x08)
@@ -153,10 +153,29 @@ u8 ide_match_error(u32 drive, u8 err) {
     return err;
 }
 
+/*
+    kdrive callbacks: return the number of sectors transferred or a negative value on error.
+    ide_ata_access can only move 255 sectors at a time and returns 0 on success.
+*/
+static long ide_drives_access(u8 direction, struct kdrive_t* drive, u64 lba, size_t count, u8* buffer) {
+    size_t done = 0;
+
+    if (lba + count > drive->size_in_sectors || lba + count > 0xFFFFFFFFULL)
+        return -1;
+
+    while (done < count) {
+        u8 n = (count - done) > 255 ? 255 : (u8)(count - done);
+        if (ide_ata_access(direction, drive->userdata1, (u32)(lba + done), n, 0, (u32)(size_t)(buffer + done * 512)))
+            return -1;
+        done += n;
+    }
+
+    return (long)done;
+}
 static long ide_drives_read(struct kdrive_t* drive, u64 lba, size_t count, u8* buffer)
-    { return ide_ata_access(ATA_READ, drive->userdata1, lba, count, 0, (u32)(size_t)buffer); }
+    { return ide_drives_access(ATA_READ, drive, lba, count, buffer); }
 static long ide_drives_write(struct kdrive_t* drive, u64 lba, size_t count, const u8* buffer)
-    { return ide_ata_access(ATA_WRITE, drive->userdata1, lba, count, 0, (u32)(size_t)buffer); }
+    { return ide_drives_access(ATA_WRITE, drive, lba, count, (u8*)buffer); }
 
 void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
     int i, j, k, count = 0;
@@ -234,16 +253,19 @@ void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
 
     for (i = 0; i < 4; i++)
         if (ide_devices[i].Reserved) {
-            struct kdrive_t* drive = kmalloc(sizeof(struct kdrive_t));
-            memset(drive, 0, sizeof(*drive));
-
-            if (ide_devices[i].Size) {
-                npf_snprintf_(drive->name, 64, "IDE Drive %d - %s", i, ide_devices[i].Model);
-                drive->userdata1 = i;
-                drive->read = ide_drives_read;
-                drive->write = ide_drives_write;
-                drive->sector_size = 512; // Hardcoded sector size
-                register_kdrive(drive);
+            // Only ATA disks can be accessed through ide_ata_access (ATAPI uses 2048 byte sectors and packets)
+            if (ide_devices[i].Size && ide_devices[i].Type == IDE_ATA) {
+                struct kdrive_t* drive = kmalloc(sizeof(struct kdrive_t));
+                if (drive) {
+                    memset(drive, 0, sizeof(*drive));
+                    npf_snprintf_(drive->name, 64, "IDE Drive %d - %s", i, ide_devices[i].Model);
+                    drive->userdata1 = i;
+                    drive->read = ide_drives_read;
+                    drive->write = ide_drives_write;
+                    drive->sector_size = 512; // Hardcoded sector size
+                    drive->size_in_sectors = ide_devices[i].Size;
+                    register_kdrive(drive);
+                }
             }
 
             #ifdef DEBUG
@@ -332,8 +354,8 @@ u8 ide_ata_access(u8 direction, u8 drive, u32 lba, u8 numsects, u16 selector, u3
     ide_write(channel, ATA_REG_LBA2,   lba_io[2]);
 
     if (lba_mode == 0 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO;
-    if (lba_mode == 1 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO;   
-    if (lba_mode == 2 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO_EXT;   
+    if (lba_mode == 1 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO;
+    if (lba_mode == 2 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO_EXT;
     if (lba_mode == 0 && dma == 1 && direction == 0) cmd = ATA_CMD_READ_DMA;
     if (lba_mode == 1 && dma == 1 && direction == 0) cmd = ATA_CMD_READ_DMA;
     if (lba_mode == 2 && dma == 1 && direction == 0) cmd = ATA_CMD_READ_DMA_EXT;
@@ -343,7 +365,7 @@ u8 ide_ata_access(u8 direction, u8 drive, u32 lba, u8 numsects, u16 selector, u3
     if (lba_mode == 0 && dma == 1 && direction == 1) cmd = ATA_CMD_WRITE_DMA;
     if (lba_mode == 1 && dma == 1 && direction == 1) cmd = ATA_CMD_WRITE_DMA;
     if (lba_mode == 2 && dma == 1 && direction == 1) cmd = ATA_CMD_WRITE_DMA_EXT;
-    ide_write(channel, ATA_REG_COMMAND, cmd);  
+    ide_write(channel, ATA_REG_COMMAND, cmd);
 
     if (dma)
         if (direction == 0);
@@ -357,18 +379,21 @@ u8 ide_ata_access(u8 direction, u8 drive, u32 lba, u8 numsects, u16 selector, u3
             if ((err = ide_polling(channel, 1)))
                 return err; // Polling, set error and exit if there is.
             // asm("pushw %es");
-            asm("mov %%ax, %%es" : : "a"(selector));
-            asm("cld; rep insw" : : "c"(words), "d"(bus), "D"(edi)); // Receive Data.
-            // asm("popw %es");
+            // No segment juggling in long mode; tell the compiler rcx/rdi and memory change
+            {
+                u64 cnt = words, dst = edi;
+                asm volatile("cld; rep insw" : "+c"(cnt), "+D"(dst) : "d"(bus) : "memory"); // Receive Data.
+            }
             edi += (words*2);
         } else {
         // PIO Write.
             for (i = 0; i < numsects; i++) {
-                ide_polling(channel, 0); // Polling.
-                // asm("pushw %ds");
-                asm("mov %%ax, %%ds"::"a"(selector));
-                asm("rep outsw"::"c"(words), "d"(bus), "S"(edi)); // Send Data
-                // asm("popw %ds");
+                if ((err = ide_polling(channel, 1)))
+                    return err; // Polling.
+                {
+                    u64 cnt = words, src = edi;
+                    asm volatile("cld; rep outsw" : "+c"(cnt), "+S"(src) : "d"(bus) : "memory"); // Send Data
+                }
                 edi += (words*2);
             }
             ide_write(channel, ATA_REG_COMMAND, (char []) {   ATA_CMD_CACHE_FLUSH,
@@ -377,7 +402,8 @@ u8 ide_ata_access(u8 direction, u8 drive, u32 lba, u8 numsects, u16 selector, u3
             ide_polling(channel, 0); // Polling.
         }
 
-    return numsects; // Easy, isn't it?
+    (void)selector;
+    return 0; // 0 = no error (callers pass this to ide_match_error)
 }
 
 void ide_wait_irq() {
@@ -395,6 +421,7 @@ u8 ide_atapi_read(u8 drive, u32 lba, u8 numsects, u16 selector, u32 edi) {
     u32   words    = 1024; // Sector Size. ATAPI drives have a sector size of 2048 bytes.
     u8  err;
     int i;
+    (void)selector;
 
     ide_write(channel, ATA_REG_CONTROL, channels[channel].nIEN = ide_irq_invoked = 0x0);
 
@@ -428,16 +455,20 @@ u8 ide_atapi_read(u8 drive, u32 lba, u8 numsects, u16 selector, u32 edi) {
 
     // (VIII): Sending the packet data:
     // ------------------------------------------------------------------
-    asm("rep   outsw" : : "c"(6), "d"(bus), "S"(atapi_packet));   // Send Packet Data
+    {
+        u64 cnt = 6; const void *src = atapi_packet;
+        asm volatile("cld; rep outsw" : "+c"(cnt), "+S"(src) : "d"(bus) : "memory");   // Send Packet Data
+    }
 
     for (i = 0; i < numsects; i++) {
         ide_wait_irq();                  // Wait for an IRQ.
         if ((err = ide_polling(channel, 1)))
             return err;      // Polling and return if error.
         // asm("pushw %es");
-        asm("mov %%ax, %%es"::"a"(selector));
-        asm("rep insw"::"c"(words), "d"(bus), "D"(edi));// Receive Data.
-        // asm("popw %es");
+        {
+            u64 cnt = words, dst = edi;
+            asm volatile("cld; rep insw" : "+c"(cnt), "+D"(dst) : "d"(bus) : "memory");// Receive Data.
+        }
         edi += (words * 2);
     }
     // (X): Waiting for an IRQ:
@@ -465,12 +496,13 @@ void ide_read_sectors(u8 drive, u8 numsects, u32 lba, u16 es, u32 edi) {
     // 3: Read in PIO Mode through Polling & IRQs:
     // ============================================
     else {
-        u8 err;
+        u8 err = 0;
         if (ide_devices[drive].Type == IDE_ATA)
             err = ide_ata_access(ATA_READ, drive, lba, numsects, es, edi);
         else if (ide_devices[drive].Type == IDE_ATAPI)
             for (int i = 0; i < numsects; i++)
-                err = ide_atapi_read(drive, lba + i, 1, es, edi + (i*2048));
+                if ((err = ide_atapi_read(drive, lba + i, 1, es, edi + (i*2048))))
+                    break; // Don't let a later success hide an error
         package[0] = ide_match_error(drive, err);
     }
 }
@@ -489,7 +521,7 @@ void ide_write_sectors(u8 drive, u8 numsects, u32 lba, u16 es, u32 edi) {
     // 3: Read in PIO Mode through Polling & IRQs:
     // ============================================
     else {
-        u8 err;
+        u8 err = 0;
         if (ide_devices[drive].Type == IDE_ATA)
             err = ide_ata_access(ATA_WRITE, drive, lba, numsects, es, edi);
         else if (ide_devices[drive].Type == IDE_ATAPI)
@@ -556,7 +588,8 @@ void ide_atapi_eject(u8 drive) {
         // (VI): Sending the packet data:
         // ------------------------------------------------------------------
         {
-            asm("rep   outsw"::"c"(6), "d"(bus), "S"(atapi_packet));// Send Packet Data
+            u64 cnt = 6; const void *src = atapi_packet;
+            asm volatile("cld; rep outsw" : "+c"(cnt), "+S"(src) : "d"(bus) : "memory");// Send Packet Data
             ide_wait_irq();                  // Wait for an IRQ.
             err = ide_polling(channel, 1);            // Polling and get error code.
             if (err == 3) err = 0; // DRQ is not needed here.

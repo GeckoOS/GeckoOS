@@ -3,7 +3,9 @@
 
 #include <partition/partition.h>
 
-struct mbr_partition_t
+#define MBR_PARTITIONS_COUNT 4
+
+struct mbr_partition
 {
 	u8 flags;
 	u32 chr_start: 24;
@@ -13,6 +15,6 @@ struct mbr_partition_t
 	u32 size;
 };
 
-typedef struct mbr_partition_t mbr_t[4];
+typedef struct mbr_partition mbr_t[4];
 
 #endif

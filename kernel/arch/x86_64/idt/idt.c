@@ -73,5 +73,7 @@ void init_idt()
     idt_set_gate(31, (u64)isr31, 0x08, 0x8E);
 
     idt_flush((u64)&idt_ptr);
-    sti();
+    // Interrupts are enabled after irq_install(): with them on here, the IRQs unmasked above
+    // could fire before their gates and irq_handler are set up
+
 }

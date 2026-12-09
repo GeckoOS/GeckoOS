@@ -1,7 +1,8 @@
 #pragma once
 
-#include "drivers/pci.h"
-#include "sys/types.h"
+#include <drivers/pci.h>
+#include <drivers/usb/hcd.h>
+#include <sys/types.h>
 
 enum uhci_rh_state {
     UHCI_RH_RUNNING = 1,
@@ -24,9 +25,9 @@ struct uhci_qh {
 } __attribute__((packed));
 
 struct uhci_hcd {
+    struct pci_dev* dev;
     u16 io_port;
     u16 rh_numports;
-    struct pci_dev* dev;
 
     // frame list
     void* frame_list_dma; // this is just an aligned address by kmalloc
@@ -43,5 +44,14 @@ struct uhci_hcd {
 #define UHCI_NUMFRAMES      1024
 #define UHCI_MAX_SOF_NUM    2047
 
-int uhci_start(struct uhci_hcd* hcd);
-struct uhci_hcd* uhci_create(struct pci_dev* dev);
+u8 uhci_readb(const struct uhci_hcd *hcd, u16 offset);
+u16 uhci_readw(const struct uhci_hcd *hcd, u16 offset);
+u32 uhci_readl(const struct uhci_hcd *hcd, u16 offset);
+void uhci_writeb(const struct uhci_hcd *hcd, u16 offset, u8 data);
+void uhci_writew(const struct uhci_hcd *hcd, u16 offset, u16 data);
+void uhci_writel(const struct uhci_hcd *hcd, u16 offset, u32 data);
+
+int uhci_start(struct hcd* hcd);
+struct hcd* uhci_create(struct pci_dev* dev);
+
+int uhci_reset_port(struct uhci_hcd* uhci, u16 port);

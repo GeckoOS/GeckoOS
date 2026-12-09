@@ -1,4 +1,5 @@
 ; kernel/drivers/tables/irq/irq.s
+default rel ; [irq_handler] etc. are RIP relative (silences the implicit DEFAULT ABS warning)
 bits 64
 extern irq_handler
 
@@ -11,14 +12,15 @@ extern irq_handler
     jmp irq_common_stub
 %endmacro
 
-section .data
-;stub vectors   
+section .text
+;stub vectors (code, so they belong in .text and not in the non-executable data segment)
 %assign i 0
 %rep 223
     IRQ i,i+32
 %assign i i+1
 %endrep
 
+section .data
 [GLOBAL irq_stub_table]
 irq_stub_table:
 %assign i 0
@@ -65,6 +67,7 @@ irq_stub_table:
     pop rbx
     pop rax
 %endmacro
+section .text
 [GLOBAL irq_common_stub]
 irq_common_stub:
     pushaq

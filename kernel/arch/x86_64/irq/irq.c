@@ -1,10 +1,10 @@
-#include "drivers/acpi/acpi-driver.h"
-#include "drivers/apic/ioapic.h"
-#include "drivers/apic/lapic.h"
+#include <drivers/acpi/acpi-driver.h>
+#include <drivers/apic/ioapic.h>
+#include <drivers/apic/lapic.h>
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/isr.h>
 #include <gk/io.h>
-#include "sys/types.h"
+#include <sys/types.h>
 #include <terminal/printf.h>
 #include <terminal/terminal.h>
 
@@ -18,25 +18,37 @@ isr_t irq_routines_table[MAX_IRQS][3];
 
 int irq_install_handler(int irq, isr_t handler, int flags) {
     if (cpu_has_apic()) {
-        for (int i = 0; i < 10; i++) {
-            const struct madt_iso* iso = global_acpi->isos[i];
-            if (iso->irq == irq) {
-                irq = iso->gsi;
-                flags = iso->flags;
+        if (global_acpi) {
+            for (int i = 0; i < 10; i++) {
+                const struct madt_iso* iso = global_acpi->isos[i];
+                if (!iso) break; // Unused slots are NULL
+                if (iso->irq == irq) {
+                    irq = iso->gsi;
+                    flags = iso->flags;
+                    break;
+                }
             }
         }
 
+        if (irq < 0 || irq >= MAX_IRQS) return -1;
         ioapic_redirect_irq(irq, irq + 32, flags);
     }
 
-    int free = 0;
-    while (irq_routines_table[irq][free++]);
-    irq_routines_table[irq][free - 1] = handler;
+    if (irq < 0 || irq >= MAX_IRQS) return -1;
 
-    return free - 1;
+    for (int free = 0; free < 3; free++) { // Only 3 handlers per IRQ
+        if (irq_routines_table[irq][free]) continue;
+        irq_routines_table[irq][free] = handler;
+        return free;
+    }
+
+    return -1;
 }
 
-void irq_uninstall_handler(int irq, int index) { irq_routines_table[irq][index] = 0; }
+void irq_uninstall_handler(int irq, int index) {
+    if (irq < 0 || irq >= MAX_IRQS || index < 0 || index >= 3) return;
+    irq_routines_table[irq][index] = 0;
+}
 
 void (*irq_handler)(registers_t*);
 void apic_irq_handler(registers_t *regs) {

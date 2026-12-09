@@ -1,6 +1,4 @@
 -Iinclude
+
 -DDEBUG
--DSERIAL_ENABLED
--I/usr/lib/llvm/21/lib/clang/21/include
--I/usr/local/include
--I/usr/include
+-DCAUTIOUS

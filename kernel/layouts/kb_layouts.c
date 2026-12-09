@@ -1,8 +1,8 @@
 // Added by MorganPG1 to make implementation of https://github.com/Ember2819/Random-People-Coding-Stuff/issues/32 easier
 #include <layouts/kb_layouts.h>
-#include "sys/types.h"
-#include "terminal/printf.h"
-#include "sys/std.h"
+#include <sys/types.h>
+#include <terminal/printf.h>
+#include <sys/std.h>
 
 KeyboardLayout PS2_LAYOUTS[] = {
     { // US QWERTY
@@ -77,7 +77,7 @@ u8 ActualLayoutId = 0;
 
 unsigned char scancode_to_ascii(scancode_t scancode)
 {
-    if (scancode > 128 || scancode < 0) return 0;
+    if (scancode >= 128) return 0; // ScASCII has 128 entries (index 128 was read out of bounds)
 
     bool shift = KEYSTATE.ShiftL ||
                  KEYSTATE.ShiftR; // Is either Left Shift or Right Shift pressed

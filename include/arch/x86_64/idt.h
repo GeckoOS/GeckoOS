@@ -1,7 +1,7 @@
 #ifndef _IDT_H
 #define _IDT_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 #include <arch/x86_64/isr.h>
 
 struct idt_entry_struct

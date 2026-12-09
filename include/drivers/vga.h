@@ -1,7 +1,7 @@
 #ifndef _VGA_H
 #define _VGA_H
 
-#include "sys/types.h"
+#include <sys/types.h>
 
 #define VGA_TEXT_ADDR 0xb8000
 #define VGA_GRAPHICS_ADDR 0xa0000

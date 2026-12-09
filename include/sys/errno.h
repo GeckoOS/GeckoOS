@@ -14,6 +14,9 @@
 #define EEXIST  17
 #define ENODEV  19
 #define ENOTDIR 20
+#ifndef ENOSYS
+#define ENOSYS  38
+#endif
 #define EISDIR  21
 #define EINVAL  22
 #define EFBIG   27
@@ -29,7 +32,7 @@
 #define EHWPOISON    133
 
 #ifdef DEBUG
-    #include "terminal/printf.h"
+    #include <terminal/printf.h>
 
     static const char* serrnos[] = {
         [2]  = "No such file or directory",

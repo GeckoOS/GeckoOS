@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
-#include "sys/types.h"
+#include <sys/types.h>
 
 #define PS2_CMD_PORT 0x64 // read/write PS/2 command register
 #define PS2_DATA_PORT                                                        \
