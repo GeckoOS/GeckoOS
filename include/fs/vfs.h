@@ -75,6 +75,8 @@ struct dentry {
     char path[4096];
 };
 
+u8 vfs_is_root_mounted();
+
 struct vfs_inode* vfs_inode_find(struct vfs_filesystem* fs, u64 ino);
 struct vfs_inode* vfs_inode_create(struct vfs_filesystem* fs, u64 ino);
 

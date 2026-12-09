@@ -7,6 +7,7 @@
 #include <sys/types.h>
 
 #define FILENAME_MAX 256
+//Virtual file system 
 
 // Fileystem types
 #define FS_TYPE_NA      0   // Not found / error

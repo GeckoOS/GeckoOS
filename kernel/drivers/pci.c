@@ -5,6 +5,7 @@
 #include <drivers/pci.h>
 #include <drivers/e1000.h>
 #include <mem/mmu.h>
+#include <sys/std.h>
 #include <gk/io.h>
 #include <stddef.h>
 #include <sys/types.h>
@@ -101,7 +102,8 @@ const char* pci_classes[PCI_CLASSES_NUM] = {
 };
 
 static const char *class2str(u8 class) {
-    if (class > PCI_CLASSES_NUM || class < 0) return "Unknown";
+    // Only the first entries of pci_classes are filled, the rest are NULL
+    if (class >= PCI_CLASSES_NUM || !pci_classes[class]) return "Unknown";
     return pci_classes[class];
 }
 
@@ -157,6 +159,8 @@ static const char *class2str(u8 class) {
 
 static void alloc_new_bus(struct pci_bus *parent, struct pci_dev *self) {
     struct pci_bus *child = kmalloc(sizeof(*child));
+    if (!child) return;
+    memset(child, 0, sizeof(*child));
 
     child->next     = NULL;
     child->parent   = parent;
@@ -285,25 +289,28 @@ void enumerate_pci() {
     enumerate_pcibus(&pci_root_bus);
 }
 
-static void walk_buses(struct pci_bus *start, void (*cb)(struct pci_dev *)) {
-    struct pci_bus *cur = start;
-    struct pci_bus *visited[64];
-    int nvisited = 0;
+/*
+    Depth first walk over every bus. The old loop went down into children but never came back
+    up, so the siblings of a bus that had children were skipped
+*/
+static void walk_buses_rec(struct pci_bus *bus, void (*cb)(struct pci_dev *), int depth) {
+    for (; bus; bus = bus->next) {
+        if (depth > 32) return; // Malformed topology (loops)
 
-    while (cur) {
-        int already_seen = 0;
-        for (int i = 0; i < nvisited; i++) {
-            if (visited[i] == cur) { already_seen = 1; break; }
-        }
-        if (already_seen) break;
-        if (nvisited < 64) visited[nvisited++] = cur;
-
-        for (struct pci_dev *dev = cur->devices; dev; dev = dev->sibling)
+        for (struct pci_dev *dev = bus->devices; dev; dev = dev->sibling)
             cb(dev);
 
-        if (cur->children) { cur = cur->children; continue; }
-        cur = cur->next;
+        walk_buses_rec(bus->children, cb, depth + 1);
+
+        if (bus->next == bus) return;
     }
+}
+
+static void walk_buses(struct pci_bus *start, void (*cb)(struct pci_dev *)) {
+    // The root bus is walked on its own (its next pointer is never set)
+    for (struct pci_dev *dev = start->devices; dev; dev = dev->sibling)
+        cb(dev);
+    walk_buses_rec(start->children, cb, 1);
 }
 
 static void lspci_cb(struct pci_dev *dev) {
@@ -406,7 +413,7 @@ static void pci_filter(struct pci_dev *dev) {
                     printf("  [%02x:%02x.%d] IDE Controller\n",
                         bus, slot, fn);
                 #endif
-                
+
                 ide_init(0x1F0, 0x3F6, 0x170, 0x376, 0x000);
             }
             break;

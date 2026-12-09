@@ -13,6 +13,7 @@
 #include <net/arp.h>
 #include <net/net.h>
 #include <terminal/terminal.h>
+#include <terminal/printf.h>
 #include <drivers/pci.h>
 #include <fs/types/devfs.h>
 #include <sys/errno.h>
@@ -20,9 +21,7 @@
 #   ifdef ACPI_ENABLED
 #       include <drivers/acpi/acpi.h>
 #   endif
-#endif
-#ifdef SERIAL_ENABLED
-#   include <drivers/serial.h>
+    #include <drivers/serial.h>
 #endif
 
 #define GECKO_VERSION "26.03"
@@ -51,12 +50,40 @@ driver_init drivers[] = {
 extern u64 _data_start;
 
 __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
-    #ifdef SERIAL_ENABLED
+    #ifdef DEBUG
         serial_init();
     #endif
 
     initialize_memory_manager_from_mbi(mbi);
-    kalloc_init((u64)get_heap_addr() + 0x100000, get_heap_length());
+
+    // The heap lives in the biggest available memory region, skipping its first MiB
+    // and anything used by the kernel image / PMM bitmap. It's capped so the whole
+    // heap can be identity mapped by vmm_init(), and reserved so the PMM never hands
+    // out its frames.
+    {
+        u64 region_start = (u64)get_heap_addr();
+        u64 region_end   = region_start + get_heap_length();
+        u64 heap_start   = region_start + 0x100000;
+        if (heap_start < pmm_reserved_end())
+            heap_start = pmm_reserved_end();
+        // Multiboot tags (ACPI, bootloader name...) are still referenced later on
+        u64 mbi_end = mbi + *(u32*)mbi;
+        if (mbi < heap_start + KERNEL_HEAP_MAX && mbi_end > heap_start)
+            heap_start = mbi_end;
+        heap_start = ALIGN(heap_start, 0x1000);
+
+        if (heap_start >= region_end) {
+            printc("No memory available for the kernel heap -- halting\n", VGA_COLOR_RED);
+            for (;;) halt();
+        }
+
+        u64 heap_size = region_end - heap_start;
+        if (heap_size > KERNEL_HEAP_MAX)
+            heap_size = KERNEL_HEAP_MAX;
+
+        deinitialize_memory_region(heap_start, heap_size);
+        kalloc_init(heap_start, heap_size);
+    }
 
     if (!vmm_init()) {
         printc("Vmm_init failed -- halting\n", VGA_COLOR_RED);
@@ -73,7 +100,6 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
         cli();
         if (lapic_init())
             printf("Setting up LAPIC failed.");
-        
         ioapic_init();
         sti();
 
@@ -89,11 +115,15 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
                 acpi_aml_init(global_acpi);
             #endif
         #endif
+    } else {
+        sti(); // The APIC path enables interrupts once the LAPIC/IOAPIC are ready
+        // pit_timer_wait_ms() (IDE, e1000...) spins forever if the PIT isn't running
+        start_pit_timer(PITHZ);
     }
 
     register_interrupt_handler(INT_PAGEFAULT, page_fault);
     register_interrupt_handler(INT_INVINS, ud_exception_handler);
-    
+
     for (int i = 0; i < (sizeof(drivers) / sizeof(drivers[0])); i++) drivers[i]();
     if (has_ps2mouse_support) mouse_init();
 

@@ -3,3 +3,7 @@
 
 06/11/26 Pumpkicks
 I have a lot of things to complete
+
+07/12/26 Pumpkicks
+the "compile_flags.txt" was not supposed to be here, but somehow it is
+and the .gitignore doing nothing (i guess it it because the file was already in the repo)

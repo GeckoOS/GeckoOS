@@ -25,27 +25,32 @@ struct kdrive* drives[32];
 #define IS_MBR(sector) (sector[510] == 0x55 && sector[511] == 0xAA)
 #define IS_GPT(header) (header.signature == 0x5452415020494645ULL)
 
-static int check_gpt_crc32(struct gpt_partition_header* header) {
+static int check_gpt_crc32(struct kdrive_t *drive, const struct gpt_partition_header* header) {
+	// The CRC covers header_size bytes of the on-disk header, which can be bigger than our struct
+	u8 raw[512];
 	u32 crc = header->crc32;
-	u32 ret;
 
-	header->crc32 = 0;
-	ret = crc32((const u8*)header, header->header_size);
-	header->crc32 = crc;
+	memcpy(raw, drive->sector_buffer, header->header_size);
+	((struct gpt_partition_header*)raw)->crc32 = 0;
 
-	return ret == crc;
+	return crc32(raw, header->header_size) == crc;
 }
 
 static int get_gpt_header(struct kdrive *drive, struct gpt_partition_header* gpt_header) {
+	int tried_backup = 0;
+	u64 backup_lba = 0;
 repeat: // If the CRC32 check failed or the header size isn't right, try again with the backup header
 	// drive->sector_buffer still holds the GPT header
 	memcpy(gpt_header, drive->sector_buffer, sizeof(struct gpt_partition_header));
 
-	if (gpt_header->header_size < sizeof(struct gpt_partition_header) || gpt_header->header_size > drive->sector_size)
-		goto backup;
-	if (!check_gpt_crc32(gpt_header))
-		goto backup;
 	if (gpt_header->signature != 0x5452415020494645)
+		goto backup;
+	if (gpt_header->header_size < sizeof(struct gpt_partition_header) ||
+	    gpt_header->header_size > drive->sector_size || gpt_header->header_size > sizeof(drive->sector_buffer))
+		goto backup;
+	if (!check_gpt_crc32(drive, gpt_header))
+		goto backup;
+	if (gpt_header->partitions_size < sizeof(struct gpt_partition) || gpt_header->partitions_size > drive->sector_size)
 		goto backup;
 
 	#ifdef DEBUG
@@ -59,7 +64,15 @@ backup:
 		dprintf("main header is corrupted, trying backup header\n");
 	#endif
 
-	if (gpt_header->current_lba != GPT_HEADER_LBA) {
+	if (!tried_backup) // Remember where the backup is before the main header gets overwritten
+		backup_lba = gpt_header->backup_lba;
+
+	// Only use backup_lba from the main header if it passed the signature check, otherwise it's garbage;
+	// fall back to the last sector of the disk
+	if (gpt_header->signature != 0x5452415020494645 || backup_lba == 0 || backup_lba >= drive->size_in_sectors)
+		backup_lba = drive->size_in_sectors - 1;
+
+	if (tried_backup) {
 		#ifdef DEBUG
 			dprintf("both headers are corrupted\n");
 		#endif
@@ -67,7 +80,8 @@ backup:
 		goto corrupted; // Go to corrupted if we already are in the backup header
 	}
 
-	drive->read(drive, gpt_header->backup_lba, 1, drive->sector_buffer);
+	tried_backup = 1;
+	drive->read(drive, backup_lba, 1, drive->sector_buffer);
 
 	goto repeat;
 corrupted:
@@ -87,6 +101,8 @@ static int load_gpt_parameters(struct kdrive *drive) {
 
 	struct partition* partition_pointer;
 	u8 disk_partitions_count = 0;
+
+	memset(disk_partitions, 0, sizeof(disk_partitions));
 
 	struct gpt_partition_header header;
 	struct gpt_partition* partitions;
@@ -110,18 +126,26 @@ static int load_gpt_parameters(struct kdrive *drive) {
 		dprintf("disk guid is %s\n", get_guid_text(header.guid));
 	#endif
 
-	partitions_count = drive->sector_size / header.partitions_size;
+	// Entries can be bigger than our struct (partitions_size), so index them by bytes
+	partitions_count = drive->sector_size / header.partitions_size; // Per sector
 	size = header.partitions_size * partitions_count;
 	partitions = kmalloc(size);
+	if (!partitions)
+		return -ERR_CORRUPT_HEADER;
 
-	for (u64 lba = header.partitions_starting_lba; lba < GPT_PARTITIONS_END_LBA; lba++) {
+	u32 entries_left = header.partitions_count;
+	u64 lba_end = header.partitions_starting_lba + (entries_left + partitions_count - 1) / partitions_count;
+
+	for (u64 lba = header.partitions_starting_lba; lba < lba_end && entries_left; lba++) {
 		drive->read(drive, lba, 1, drive->sector_buffer);
 		memcpy(partitions, drive->sector_buffer, size);
 
-		for (int x = 0; x < partitions_count; x++) {
-			partition = &partitions[x];
-			if (compare128(partition->guid, (u128){0, 0}))
+		for (int x = 0; x < partitions_count && entries_left; x++, entries_left--) {
+			partition = (struct gpt_partition*)((u8*)partitions + (u64)x * header.partitions_size);
+			if (compare128(partition->type_guid, (u128){0, 0})) // Unused entries have a zero type GUID
 				continue;
+			if (disk_partitions_count >= sizeof(disk_partitions) / sizeof(disk_partitions[0]))
+				break;
 
 			partition_pointer = &disk_partitions[disk_partitions_count];
 
@@ -129,17 +153,14 @@ static int load_gpt_parameters(struct kdrive *drive) {
 			partition_pointer->lba = partition->lba_start;
 			partition_pointer->size = (partition->lba_end - partition->lba_start) + 1;
 
-			partition_pointer->flags |= (partition->flags & (1L << 60)) >> 60; // Check the Read-only bit
-			partition_pointer->flags |= (partition->flags & (1L << 62)) >> 59; // Check the Hidden bit
-			partition_pointer->flags |= !((partition->flags & (1L << 63)) >> 58); // Check the Automount bit
-			partition_pointer->flags |= (partition->flags & (1L << 1)) << 1; // Check the Legacy BIOS Bootable bit
+			if (partition->flags & (1ULL << 60)) // GPT attribute 60: Read-only
+				disk_partitions[disk_partitions_count].flags |= 1 << 0;
+			if (partition->flags & (1ULL << 2))  // GPT attribute 2: Legacy BIOS bootable
+				disk_partitions[disk_partitions_count].flags |= 1 << 2;
 			#ifdef DEBUG
+			;
 				if (partition_pointer->flags & (1L << 60))
 					dprintf("partition is read only\n");
-				if (partition_pointer->flags & (1L << 62))
-					dprintf("partition has the hidden bit\n");
-				if (partition_pointer->flags & (1L << 63))
-					dprintf("partition has the not automount bit\n");
 				if (partition_pointer->flags & (1L << 2))
 					dprintf("partition has the legacy bios bootable bit\n");
 			#endif
@@ -148,7 +169,7 @@ static int load_gpt_parameters(struct kdrive *drive) {
 			// TODO: Memory check
 			partition_pointer->gpt->type = partition->type_guid;
 			partition_pointer->gpt->guid = partition->guid;
-			
+
 			partition_pointer->gpt->name = kmalloc(partition_name_size); // partition->partition_name is UTF16 (we want UTF8)
 			// TODO: Memory check
 			memset(partition_pointer->gpt->name, 0, partition_name_size);
@@ -197,27 +218,31 @@ static int load_mbr_parameters(struct kdrive *drive) {
 
 	memcpy(mbr_partitions, drive->sector_buffer + 446, sizeof(mbr_partitions));
 
-	drive->partitions.partitions = kmalloc(sizeof(mbr_partitions));
-	memset(drive->partitions.partitions, 0, sizeof(mbr_partitions));
+	// One partition_t per MBR entry (sizeof(mbr_partitions) is the size of the on-disk entries)
+	u64 alloc_size = sizeof(struct partition) * MBR_PARTITIONS_COUNT;
+	drive->partitions.partitions = kmalloc(alloc_size);
+	if (!drive->partitions.partitions)
+		return -ERR_CORRUPT_HEADER;
+	memset(drive->partitions.partitions, 0, alloc_size);
 
 	for (int i = 0; i < MBR_PARTITIONS_COUNT; i++) {
 		const struct mbr_partition partition = mbr_partitions[i];
 		if (!partition.type)
 			continue;
 
-		drive->partitions.count++;
+		struct partition *p = &drive->partitions.partitions[drive->partitions.count++];
 
-		drive->partitions.partitions[i].lba = mbr_partitions->lba;
-		drive->partitions.partitions[i].size = mbr_partitions->size;
-		drive->partitions.partitions[i].flags |= (mbr_partitions->flags & (1 << 7)) >> 5; // Check the Legacy BIOS Bootable bit
+		p->lba  = partition.lba;
+		p->size = partition.size;
 
 		npf_snprintf(sysname, 10, "mp%x", i);
-		drive->partitions.partitions[i].sysname = strdup(sysname);
+		p->sysname = strdup(sysname);
 	}
 
 	if (drive->partitions.count == 0) { // If the disk dosen't have partitions, use the whole disk as the partition
 		drive->partitions.count++;
 
+		drive->partitions.partitions[0].lba  = 0;
 		drive->partitions.partitions[0].size = drive->size_in_sectors;
 		drive->partitions.partitions[0].sysname = strdup("mwp0"); // MBR Whole Partition
 	}
@@ -230,11 +255,17 @@ static int load_mbr_parameters(struct kdrive *drive) {
 */
 static int load_raw_parameters(struct kdrive *drive) {
 	drive->partitions.partitions = kmalloc(sizeof(struct partition));
+	if (!drive->partitions.partitions)
+		return -ERR_CORRUPT_HEADER;
+	memset(drive->partitions.partitions, 0, sizeof(struct partition));
+
 	drive->partitions.partitions[0].lba  = 0;
 	drive->partitions.partitions[0].size = drive->size_in_sectors;
+	drive->partitions.partitions[0].sysname = strdup("rwp0");
 
 	npf_snprintf(sysname, 10, "rp%x", 0); // RAW Partition
 	drive->partitions.partitions[0].sysname = strdup(sysname);
+	drive->partitions.count++;
 
 	return 0;
 }
@@ -262,7 +293,7 @@ raw:
 
 static int load_parameters( struct kdrive *drive )
 {
-	int retval;
+	int retval = -ERR_CORRUPT_HEADER;
 
 	switch (get_drive_type(drive)) {
 		case PARTITION_GPT:
@@ -313,4 +344,4 @@ void register_kdrive(struct kdrive* drive) {
 }
 
 struct kdrive *get_kdrive( int i )
-	{ return drives[i]; }
+	{ return (i >= 0 && i < 32) ? drives[i] : NULL; }

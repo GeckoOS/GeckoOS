@@ -58,7 +58,6 @@ sudo apt install clang nasm binutils grub-common xorriso qemu-system-x86 mtools 
 
 - DEBUG - This enabled the debug mode (A lot more debugging text)
 - ACPI_ENABLED - This enables the ACPI (This flag has to be used with DEBUG mode). This is disabled by default because enabling ACPI dosen't have a real use for now
-- SERIAL_ENABLED - This enables the serial
 - CAUTIOUS - This adds more safety checks
 
 Note: The DEBUG mode is activated by default in the "test" branch
@@ -154,7 +153,7 @@ Add your name to the contributors list when you contribute!
 - **Ember2819** (Founder & Manager)
 - DarkThemeGeek
 - TheOtterMonarch
-- Just Pumpkicks
+- Just **Pumpkicks** (Core contributor/maintainer)
 - nfoxers
 - Sifi11 (Founder)
 - Crim (OG)
@@ -171,3 +170,4 @@ Add your name to the contributors list when you contribute!
 - Zorx555
 - mckaylap2304 (V2 Website creator)
 - codecrafter01001
+- SlothScript

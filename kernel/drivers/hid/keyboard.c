@@ -53,9 +53,9 @@ void hid_kbd_report_manage(struct usb_dev* device) {
             #ifdef DEBUG
                 if (report->keypresses[i] <= 0x4) {
                     switch (report->keypresses[i]) {
-                        case 0x1: printf("\nhid_kbd: phantom scancode\n");
-                        case 0x2: printf("\nhid_kbd: self-test failed\n");
-                        case 0x3: printf("\nhid_kbd: undefined error\n");
+                        case 0x1: printf("\nhid_kbd: phantom scancode\n"); break;
+                        case 0x2: printf("\nhid_kbd: self-test failed\n"); break;
+                        case 0x3: printf("\nhid_kbd: undefined error\n"); break;
                     }
                 }
             #endif

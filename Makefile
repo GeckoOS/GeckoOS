@@ -3,15 +3,25 @@
 CC      = clang
 CPP     = clang++
 AS      = nasm
-LD      = ld
-OBJCOPY = objcopy
+# For MacOS compatability, it must use ld.lld, not just ld.
+LD := $(shell command -v x86_64-elf-ld 2>/dev/null || command -v ld.lld 2>/dev/null || command -v ld 2>/dev/null)
+OBJCOPY := $(shell command -v llvm-objcopy 2>/dev/null || command -v objcopy 2>/dev/null || command -v x86_64-elf-objcopy 2>/dev/null)
+GRUB_MKRESCUE := $(shell command -v x86_64-elf-grub-mkrescue 2>/dev/null || command -v grub-mkrescue 2>/dev/null)
+
+ifeq ($(LD),)
+$(error ld.lld not found. Install LLVM/LLD and put ld.lld in PATH.)
+endif
+
+ifeq ($(OBJCOPY),)
+$(error llvm-objcopy/objcopy not found.)
+endif
 
 include_folder = include
 CC_FLAGS = -target x86_64-elf -march=x86-64 -m64 -MMD -MP \
            -ffreestanding -nostdlib -fno-builtin -fno-stack-protector \
            -mno-red-zone -mcmodel=kernel \
            -mno-sse -mno-sse2 -mno-avx \
-           -g -c $(addprefix -I,$(include_folder)) -DCAUTIOUS -DDEBUG -DSERIAL_ENABLED -Werror
+           -g -c $(addprefix -I,$(include_folder)) -Werror
 LD_FLAGS = -m elf_x86_64
 
 SOURCES := $(shell find ./kernel -name "*.c" -o -name "*.cpp" -o -name "*.s")
@@ -43,15 +53,24 @@ grub-iso: kernel.elf
 	@mkdir -p $(ISODIR)/boot/grub
 	cp kernel.elf         $(ISODIR)/boot/kernel.elf
 	cp boot/grub/grub.cfg $(ISODIR)/boot/grub/grub.cfg
-	grub-mkrescue -o gecko.iso $(ISODIR) --locale-directory=/usr/share/locale
+	$(GRUB_MKRESCUE) -o gecko.iso $(ISODIR) --locale-directory=/usr/share/locale
 	@echo "gecko.iso built. Boot with:  make run-grub"
+
+run-grub: grub-iso # Advertised by grub-iso and listed in .PHONY, but it didn't exist
+	qemu-system-x86_64 -cdrom gecko.iso -boot order=d -serial stdio
+
+run-grub-drive: grub-iso fat32.img
+	qemu-system-x86_64 -cdrom gecko.iso -boot order=d \
+	  -netdev user,id=net0 \
+	  -device e1000,netdev=net0 \
+	  -drive file=fat32.img,format=raw,if=ide,index=1
 
 fat32.img:
 	dd if=/dev/zero of=fat32.img bs=1M count=32
 	mkfs.fat -F 32 -n "GECKOOS" fat32.img
 	@echo "fat32.img created."
 
-run-fat32: gecko.iso # fat32.img
+run-fat32: grub-iso # fat32.img (gecko.iso has no file rule)
 	qemu-system-x86_64 \
 	  -cdrom gecko.iso \
 	  -drive format=raw,file=fat32.img \

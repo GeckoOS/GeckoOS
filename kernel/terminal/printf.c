@@ -1,9 +1,9 @@
 #include <drivers/clock/lapic.h>
 #include <drivers/clock/pit.h>
 #include <drivers/serial.h>
-#define NANOPRINTF_IMPLEMENTATION
 #include <drivers/vga.h>
 #include <sys/types.h>
+#define NANOPRINTF_IMPLEMENTATION
 #include <terminal/printf.h>
 #include <terminal/terminal.h>
 #include <stdarg.h>

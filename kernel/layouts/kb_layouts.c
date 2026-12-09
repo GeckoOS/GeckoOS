@@ -77,7 +77,7 @@ u8 ActualLayoutId = 0;
 
 unsigned char scancode_to_ascii(scancode_t scancode)
 {
-    if (scancode > 128 || scancode < 0) return 0;
+    if (scancode >= 128) return 0; // ScASCII has 128 entries (index 128 was read out of bounds)
 
     bool shift = KEYSTATE.ShiftL ||
                  KEYSTATE.ShiftR; // Is either Left Shift or Right Shift pressed

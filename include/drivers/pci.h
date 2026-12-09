@@ -30,6 +30,7 @@
 #define PCI_ERRNO_TIMEOUT   3
 #define PCI_ERRNO_DMA       4
 
+// A PCI bus
 struct pci_bus {
     struct pci_bus *parent;
     struct pci_bus *children;
@@ -196,17 +197,25 @@ struct pci_device_shortcut {
     u32 func;
 };
 
+// Reads a double word (u32) from a device's config space at a register offset
 u32 pci_readl(struct pci_dev* dev, u32 off);
+// Reads a word (u16) from a device's config space at a register offset
 u16 pci_readw(struct pci_dev* dev, u32 off);
+// Reads a byte (u8) from a device's config space at a register offset
 u8  pci_readb(struct pci_dev* dev, u32 off);
+// Writes a 32bit value to a device's config space at a register offset
 void     pci_writel(struct pci_dev* dev, u32 off, u32 data);
+// Writes a 16bit value to a device's config space at a register offset
 void     pci_writew(struct pci_dev* dev, u32 off, u16 data);
+// Writes an 8bit value to a device's config space at a register offset
 void     pci_writeb(struct pci_dev* dev, u32 off, u8 data);
 
 u8 enumerate_pcidev(struct pci_bus *parent, u8 dev, u8 func);
 void    enumerate_pcibus(struct pci_bus *bus);
+// Finds the devices connected to the PCI buses
 void    enumerate_pci();
 
+// Prints the info of every PCI device
 void pci_lspci();
 void pci_detect_controllers();
 

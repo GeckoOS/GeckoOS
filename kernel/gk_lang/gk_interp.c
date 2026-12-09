@@ -30,8 +30,9 @@ void int_to_str(int v, char* buf) {
     if (v == 0) { buf[0] = '0'; buf[1] = 0; return; }
     char tmp[32];
     int neg = 0, i = 0;
-    if (v < 0) { neg = 1; v = -v; }
-    while (v > 0) { tmp[i++] = '0' + (v % 10); v /= 10; }
+    unsigned int u = (unsigned int)v; // -INT_MIN overflows an int
+    if (v < 0) { neg = 1; u = 0u - u; }
+    while (u > 0) { tmp[i++] = '0' + (u % 10); u /= 10; }
     if (neg) tmp[i++] = '-';
     for (int j = 0; j < i; j++) buf[j] = tmp[i - 1 - j];
     buf[i] = 0;
@@ -236,10 +237,10 @@ static Value eval(GkState* s, int node_idx) {
         line_buf[0] = 0;
 #ifdef GK_HOSTED
         gk_hosted_getline(line_buf, GK_MAX_STR);
-#else
-        input((unsigned char*)line_buf, GK_MAX_STR - 1, TERM_COLOR);
-#endif
         gk_print("\n");
+#else
+        input((unsigned char*)line_buf, GK_MAX_STR - 1, TERM_COLOR); // input() already prints the newline
+#endif
         return val_str(line_buf);
     }
 
@@ -378,6 +379,7 @@ static Value eval(GkState* s, int node_idx) {
         s->call_depth++;
         for (int i = 0; i < f->n_params; i++) {
             if (!set_var(s, f->params[i], args[i])) {
+                pop_scope(s); // Drop the parameters that were already set
                 s->call_depth--;
                 return val_none();
             }

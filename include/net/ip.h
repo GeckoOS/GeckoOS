@@ -11,8 +11,8 @@
 typedef struct {
     u8  ihl:4;
     u8  version:4;
+    u8  ecn:2;  // Bitfields start at the low bits: ECN is the low 2 bits, DSCP the high 6
     u8  dscp:6;
-    u8  ecn:2;
     u16 total_length;
     u16 identification;
     u16 flags_fragment;

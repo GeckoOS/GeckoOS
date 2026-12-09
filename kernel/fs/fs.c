@@ -20,6 +20,8 @@ struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition*
     u8 sector_buffer[512 * 3];
 
     struct filesystem_type* ret = kmalloc(sizeof(struct filesystem_type));
+    // TODO: Memory check
+
     ret->type = FS_TYPE_NA;
     ret->driver = NULL;
 
@@ -28,7 +30,7 @@ struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition*
         for (int i = 0; i < drive->partitions.count; i++)
             if (&drive->partitions.partitions[i] == partition)
                 goto identify;
-        
+
         return ret;
 identify:
     #endif

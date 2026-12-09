@@ -18,8 +18,9 @@ static e1000_tx_desc_t *tx_descs_phys = NULL;
 static u8         *rx_bufs_phys  = NULL;
 static u8         *tx_buf_phys   = NULL;
 
-static e1000_rx_desc_t *rx_descs = NULL;
-static e1000_tx_desc_t *tx_descs = NULL;
+// volatile: the NIC writes the descriptors behind the compiler's back (status polling loops)
+static volatile e1000_rx_desc_t *rx_descs = NULL;
+static volatile e1000_tx_desc_t *tx_descs = NULL;
 static u8         *rx_bufs  = NULL;
 static u8         *tx_buf   = NULL;
 
@@ -34,17 +35,26 @@ static void e1000_write(u32 reg, u32 val) {
     mmio_base[reg / 4] = val;
 }
 
-static u32 eeprom_read(u8 addr) {
+static int eeprom_read(u8 addr, u32 *out) {
     e1000_write(E1000_EERD, (1u) | ((u32)addr << 8));
     u32 v;
-    do { v = e1000_read(E1000_EERD); } while (!(v & (1u << 4)));
-    return (v >> 16) & 0xFFFF;
+    int timeout = 10000; // Not every e1000 variant has an EEPROM / this EERD layout
+    do { v = e1000_read(E1000_EERD); } while (!(v & (1u << 4)) && --timeout);
+    if (!timeout) return -1;
+    *out = (v >> 16) & 0xFFFF;
+    return 0;
 }
 
 static void read_mac(void) {
-    u32 lo = eeprom_read(0);
-    u32 mid = eeprom_read(1);
-    u32 hi = eeprom_read(2);
+    u32 lo, mid, hi;
+    if (eeprom_read(0, &lo) || eeprom_read(1, &mid) || eeprom_read(2, &hi)) {
+        // Fall back to the address the firmware already loaded into RAL0/RAH0
+        u32 ral = e1000_read(E1000_RAL), rah = e1000_read(E1000_RAH);
+        for (int i = 0; i < 4; i++) mac[i] = (ral >> (i * 8)) & 0xFF;
+        mac[4] = rah & 0xFF;
+        mac[5] = (rah >> 8) & 0xFF;
+        return;
+    }
     mac[0] = lo & 0xFF;
     mac[1] = (lo >> 8) & 0xFF;
     mac[2] = mid & 0xFF;
@@ -154,7 +164,9 @@ int e1000_init(struct pci_dev* dev) {
     rx_descs_phys = (e1000_rx_desc_t *)allocate_blocks(1);
     tx_descs_phys = (e1000_tx_desc_t *)allocate_blocks(1);
     rx_bufs_phys  = (u8 *)allocate_blocks(E1000_NUM_RX_DESC);
-    tx_buf_phys   = (u8 *)allocate_blocks(1);
+    // One TX buffer per descriptor: sharing a single one let a new packet overwrite one the NIC
+    // hadn't sent yet
+    tx_buf_phys   = (u8 *)allocate_blocks((E1000_NUM_TX_DESC * E1000_TX_BUF_SIZE + 4095) / 4096);
 
     if (!rx_descs_phys || !tx_descs_phys || !rx_bufs_phys || !tx_buf_phys) {
         printf("e1000: failed to allocate DMA buffers\n");
@@ -216,10 +228,11 @@ int e1000_send(const void *data, u16 len) {
         if (--timeout == 0) return -1;
     }
 
-    /* Copy data into physical TX buffer */
-    memcpy(tx_buf, data, len);
+    /* Copy data into this descriptor's physical TX buffer */
+    u8 *slot = tx_buf + tx_tail * E1000_TX_BUF_SIZE;
+    memcpy(slot, data, len);
 
-    u64 buf_phys = (u64)(uintptr_t)tx_buf;
+    u64 buf_phys = (u64)(uintptr_t)slot;
     tx_descs[tx_tail].addr   = buf_phys;
     tx_descs[tx_tail].length = len;
     tx_descs[tx_tail].cmd    = E1000_TXD_CMD_EOP | E1000_TXD_CMD_IFCS | E1000_TXD_CMD_RS;
@@ -242,6 +255,7 @@ int e1000_receive(u8 *buf, u16 *len) {
     if (rx_descs[rx_tail].status & E1000_RXD_STAT_DD) {
         *len = rx_descs[rx_tail].length;
         u8 *src = rx_bufs + rx_tail * E1000_RX_BUF_SIZE;
+        if (*len > E1000_RX_BUF_SIZE) *len = E1000_RX_BUF_SIZE;
         for (u16 i = 0; i < *len; i++)
             buf[i] = src[i];
 

@@ -71,7 +71,7 @@ void multiboot2_main(u64 magic, u64 mbi_addr)
                 entry  = mmap_tag->entries;
 
                 while ((uintptr_t)entry < (uintptr_t)tag + tag->size) {
-                    if (entry->type == MULTIBOOT2_MEMORY_AVAILABLE) {                            
+                    if (entry->type == MULTIBOOT2_MEMORY_AVAILABLE) {
                         if (entry->length > heap.length) {
                             heap = *entry;
                             max_addr_used = entry->base_addr + entry->length;
