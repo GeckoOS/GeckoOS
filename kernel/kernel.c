@@ -1,3 +1,5 @@
+#include "drivers/drives.h"
+#include "fs/fs.h"
 #include <drivers/acpi/acpi-driver.h>
 #include <drivers/clock/lapic.h>
 #include <drivers/ps2.h>
@@ -154,17 +156,20 @@ static void init_partitions() {
 
     for (drive_index = 0; drive_index < 32; drive_index++) { // Note: Hardcode size
         if (!(drive = get_kdrive(drive_index))) continue;
-        fsmount(drive);
+        partitions_alloc(drive);
     }
 }
 
 static struct kdrive* choose_main_drive() {
-    struct kdrive* match = NULL;
+    struct kdrive* match;
     int drive_index;
 
     for (drive_index = 0; drive_index < 32; drive_index++) {
-        match = get_kdrive(drive_index);
-        if (match) break;
+        if (!(match = get_kdrive(drive_index))) continue;
+
+        if (IS_DRIVE_DISABLED(match))
+            continue;
+        break;
     }
 
     return match;
@@ -181,9 +186,9 @@ static struct partition* choose_main_partition(struct kdrive* drive) {
         */
         comparation = &drive->partitions.partitions[i];
 
-        if ((comparation->size > partition->size))
+        if ((comparation->size > partition->size) && !comparation->disabled)
             if (!(comparation->flags & PARTITION_FLAG_READ_ONLY) || (comparation->flags & PARTITION_FLAG_FORCE_WRITING))
-                    if (comparation->fs)
+                    if (comparation->fs && !comparation->disabled)
                         partition = comparation;
     }
 
@@ -195,13 +200,13 @@ void kmain() {
 
     struct kdrive* drive = choose_main_drive();
     if (!drive) {
-        printf("Did you forget to buy a drive?\n");
+        printf("There is no drive available\n");
         goto loop;
     }
 
     struct partition* partition = choose_main_partition(drive);
-    if (!partition) {
-        printf("We are new, we don't support that filesystem (partition %s)\n", partition->sysname);
+    if (!partition || !partition->fs) {
+        printf("There is no partitions in that drive, or we don't support it\n");
         goto loop;
     }
 
@@ -210,7 +215,7 @@ void kmain() {
     vfs_devfs_init();
     struct vfs_filesystem* devfs = create_devfs();
 
-    // Set the first virtual filesystem as the root one
+    // Set the partition as the root
     vfs_set_leader(partition->fs->vfs);
 
     // Create /dev in the main filesystem and mount devfs there
@@ -218,6 +223,7 @@ void kmain() {
     vfs_mount("/dev", devfs);
 
 loop:
+    printf("\n");
     #ifdef DEBUG
         dprintf("booted up\n");
     #endif

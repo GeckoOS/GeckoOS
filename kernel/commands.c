@@ -108,6 +108,7 @@ static Command commands[] = {
     { "write",         cmd_write         },
     { "runelf",        cmd_runelf        },
     { "cd",            cmd_cd            },
+    { "remountdrive",  cmd_remountdrive  },
     // --- network ---
     { "ping",          cmd_ping          },
     { "udpsend",       cmd_udpsend       },
@@ -166,7 +167,8 @@ static const char* help_lines[] = {
     "runelf <path>           - Runs an ELF file",
     "showdrives              - Show the connected drives",
     "mounts                  - Show the mount points",
-    "cd [path]               - Change directory (or show the current one)",
+    "cd <path>               - Change directory (or show the current one)",
+    "remountdrive <drive>    - Tries to remount a drive (To see the status code)",
     "",
     "--- Network ---",
     "ping <ip>                   - Ping an IP address (e.g. ping 10.0.2.2)",
@@ -371,23 +373,16 @@ static void cmd_print_ticks(char *args, u8 color) {
 
 static void cmd_fsmount(char *args, u8 color) {
     (void)args;
-    for (int i = 0; i < 32; i++) { // Note: Hardcode size
-        struct kdrive* drive = get_kdrive(i);
-        if (!drive) continue;
-
-        printf("Trying drive %d\n", i);
-        if (fsmount(drive) == 0) return; // fsmount returns 0 on success
-    }
-    printf("No drive could be mounted\n");
+    printf("they are already mounted\n");
 }
 
 static void cmd_ls(char *_, u8 color) {
     int i;
     struct filesystem_entries entries;
-    if (!vfs_is_root_mounted()) { printf("Not mounted\n"); return; }
 
-    // TEMPORAL
-    entries = get_kdrive(0)->partitions.partitions->fs->root_dir.get_entries(&get_kdrive(0)->partitions.partitions->fs->root_dir);
+    struct vfs_filesystem* vfs;
+    if (!(vfs = vfs_get_root())) { printf("Not mounted\n"); return; }
+    entries = vfs->fs_father->root_dir.get_entries(&vfs->fs_father->root_dir);
 
     for (i = 0; i < (int)entries.count; i++) {
         switch(entries.entries[i].type) {
@@ -451,14 +446,12 @@ static void cmd_cat(char *args, u8 color) {
     kfree(bytes);
 }
 
-static void cmd_fsinfo(char *args, u8 color) {
-    (void)args;
-    if (!vfs_is_root_mounted()) {
-        printc("Filesystem not mounted. Run 'fsmount' first.\n", VGA_COLOR_RED);
-        return;
-    }
-    // TEMPORAL
-    fat32_print_info(get_kdrive(0)->partitions.partitions->fs, color);
+static void cmd_fsinfo(char *_, u8 color) {
+    struct vfs_filesystem* vfs;
+    if (!(vfs = vfs_get_root())) { printf("Not mounted\n"); return; }
+
+    if (vfs->fs_father->fs_type == FS_TYPE_FAT32)
+        fat32_print_info(vfs->fs_father, color);
 }
 
 static void cmd_touch(char *args, u8 color) {
@@ -491,7 +484,9 @@ static void cmd_touch(char *args, u8 color) {
 
 static void cmd_rm(char *args, u8 color) {
     char fname[32];
-    if (!vfs_is_root_mounted()) { printf("Not mounted\n"); return; }
+
+    struct vfs_filesystem* vfs;
+    if (!(vfs = vfs_get_root())) { printf("Not mounted\n"); return; }
 
     get_arg(args, 0, fname, 32);
     if (fname[0] == '\0') {
@@ -510,7 +505,7 @@ static void cmd_rm(char *args, u8 color) {
     }
 
     // TEMPORAL
-    int result = fat32_delete_file(get_kdrive(0)->partitions.partitions->fs, (char*)fname);
+    int result = fat32_delete_file(vfs->fs_father, (char*)fname);
     if (result == 0) {
         printc("Deleted: ", color);
         printc(fname, color);
@@ -595,7 +590,7 @@ static void cmd_mv(char *_, u8 color) {
 
 static void cmd_mkdir(char *args, u8 color) {
     char dname[PATH_MAX];
-    if (!vfs_is_root_mounted()) { printf("Not mounted\n"); return; }
+    if (!vfs_get_root()) { printf("Not mounted\n"); return; }
 
     get_arg(args, 0, dname, PATH_MAX);
     if (dname[0] == '\0') {
@@ -619,7 +614,7 @@ static void cmd_echo(char *args, u8 color) {
 static void cmd_write(char *args, u8 color) {
     char fname[PATH_MAX];
     struct vfs_inode* inode;
-    if (!vfs_is_root_mounted()) { printf("Not mounted\n"); return; }
+    if (!vfs_get_root()) { printf("Not mounted\n"); return; }
 
     get_arg(args, 0, fname, PATH_MAX);
     const char* content = get_rest(args, 1);
@@ -1285,13 +1280,13 @@ static void cmd_showdrives(char *args, u8 color) {
     (void)args;
     for (int i = 0; i < 32; i++) { // Note: Hardcode size
         if (!get_kdrive(i)) continue;
-        printf("%p: %s - %s\n", get_kdrive(i), get_kdrive(i)->sysname, get_kdrive(i)->name);
+        printf("%s - %s\n", get_kdrive(i)->sysname, get_kdrive(i)->name);
     }
 
     // TEMPORAL
-    struct filesystem* fs = get_kdrive(0)->partitions.partitions->fs;
-    if (fs)
-        printf("Actual filesystem's drive: %s\n", fs->drive->name);
+    // struct filesystem* fs = get_kdrive(0)->partitions.partitions->fs;
+    // if (fs)
+    //     printf("Actual filesystem's drive: %s\n", fs->drive->name);
 }
 
 static void cmd_mounts(char *args, u8 color) {
@@ -1324,6 +1319,28 @@ static void cmd_cd(char *args, u8 color) {
 
     strcpy(actual_path.path, path);
     actual_path.inode = inode;
+}
+
+static void cmd_remountdrive(char *args, u8 color) {
+    struct kdrive* drive;
+    char drive_name[16];
+    int retval = 0;
+
+    get_arg(args, 0, drive_name, 16);
+    if (drive_name[0] == '\0') {
+        printf("Usage: remountdrive <drive>\n");
+        return;
+    }
+
+    if (find_and_get_drive(drive_name, &drive) != 0) {
+        printf("There is no drive with that name\n");
+        return;
+    }
+
+    if ((retval = drive_init_partitions(drive)) < 0)
+        printf("Drive mounting failed\n");
+
+    printf("Operation status code: %d\n", retval);
 }
 
 static int streq(unsigned char *a, char *b) {

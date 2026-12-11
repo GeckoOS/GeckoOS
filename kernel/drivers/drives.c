@@ -1,3 +1,4 @@
+#include <sys/types.h>
 #include <partition/partition.h>
 #include <drivers/drives.h>
 #include <mem/mmu.h>
@@ -25,7 +26,7 @@ struct kdrive* drives[32];
 #define IS_MBR(sector) (sector[510] == 0x55 && sector[511] == 0xAA)
 #define IS_GPT(header) (header.signature == 0x5452415020494645ULL)
 
-static int check_gpt_crc32(struct kdrive_t *drive, const struct gpt_partition_header* header) {
+static int check_gpt_crc32(struct kdrive *drive, const struct gpt_partition_header* header) {
 	// The CRC covers header_size bytes of the on-disk header, which can be bigger than our struct
 	u8 raw[512];
 	u32 crc = header->crc32;
@@ -48,9 +49,9 @@ repeat: // If the CRC32 check failed or the header size isn't right, try again w
 	if (gpt_header->header_size < sizeof(struct gpt_partition_header) ||
 	    gpt_header->header_size > drive->sector_size || gpt_header->header_size > sizeof(drive->sector_buffer))
 		goto backup;
-	if (!check_gpt_crc32(drive, gpt_header))
-		goto backup;
 	if (gpt_header->partitions_size < sizeof(struct gpt_partition) || gpt_header->partitions_size > drive->sector_size)
+		goto backup;
+	if (!check_gpt_crc32(drive, gpt_header))
 		goto backup;
 
 	#ifdef DEBUG
@@ -270,19 +271,25 @@ static int load_raw_parameters(struct kdrive *drive) {
 	return 0;
 }
 
+/*
+ * Checks if a drive uses GPT, MBR or RAW
+ * returns PARTITION_ERROR if error
+ */
 static enum partition_type_t get_drive_type(struct kdrive *drive) {
 	struct gpt_partition_header gpt_header;
 
 	drive->partitions.count = 0;
 
-	drive->read(drive, GPT_HEADER_LBA, 1, drive->sector_buffer);
+	if (drive->read(drive, GPT_HEADER_LBA, 1, drive->sector_buffer) <= 0)
+        return PARTITION_ERROR;
 	memcpy(&gpt_header, drive->sector_buffer, sizeof(gpt_header));
 
 	if (!IS_GPT(gpt_header)) goto mbr; /* MBR as GPT's fallback */
 
 	return drive->partitions.type = PARTITION_GPT;
 mbr:
-	drive->read(drive, 0, 1, drive->sector_buffer);
+    if (drive->read(drive, 0, 1, drive->sector_buffer) <= 0)
+        return PARTITION_ERROR;
 
 	if (!IS_MBR(drive->sector_buffer)) goto raw; /* RAW as MBR's fallback */
 
@@ -305,6 +312,8 @@ static int load_parameters( struct kdrive *drive )
 		case PARTITION_NONE:
 			retval = load_raw_parameters(drive);
 			break;
+		case PARTITION_ERROR:
+		    goto err;
 		default:
 			break;
 	}
@@ -312,10 +321,9 @@ static int load_parameters( struct kdrive *drive )
 	#ifdef DEBUG
 		if (retval != 0) {
 			dprintf("disk reading failed: %d\n", retval);
-			return retval;
 		}
 
-		dprintf("disk has %d partitions and is %d\n", drive->partitions.count, drive->partitions.type);
+		dprintf("disk has %d partitions and is %d (the type)\n", drive->partitions.count, drive->partitions.type);
 	#endif
 
 	// Now identify the filesystem of every partition
@@ -323,21 +331,46 @@ static int load_parameters( struct kdrive *drive )
 		drive->partitions.partitions[i].fs_driver = identify_fs_type(drive, &drive->partitions.partitions[i]);
 
 	return retval;
+err:
+    DISABLE_DRIVE(drive);
+    memset(&drive->partitions, 0, sizeof(drive->partitions));
+
+    return -ERR_DRIVE_READ;
 };
+
+int drive_init_partitions(struct kdrive* drive) {
+    if (drive->partitions.partitions) {
+#ifdef DEBUG
+        dprintf("drive has memory allocated for partitions, freeing it...\n");
+#endif
+        kfree(drive->partitions.partitions);
+    }
+
+    return load_parameters(drive);
+}
 
 void register_kdrive(struct kdrive* drive) {
     #ifdef DEBUG
         dprintf("a new drive has been added; {name: \"%s\"}\n", drive->name);
     #endif
 
-	int i;
+	int retval, i;
 	for (i = 0; i < 32; i++) {
 		if (drives[i]) continue;
 
 		drives[i] = drive;
 		npf_snprintf(drive->sysname, sizeof(drive->sysname), "gkd%d", i); // gkd = geckos drive
 
-		DRIVE_SET_ERROR(drives[i], -load_parameters(drive));
+		retval = drive_init_partitions(drive);
+		if (retval < 0)
+		    DRIVE_SET_ERROR(drive, -retval);
+#ifdef DEBUG
+		if (IS_DRIVE_DISABLED(drive))
+		    dprintf("drive is disabled\n");
+		u16 err = DRIVE_GET_ERROR(drive);
+		if (err)
+		    dprintf("drive error code: %d\n", err);
+#endif
 
 		break;
 	}
@@ -345,3 +378,19 @@ void register_kdrive(struct kdrive* drive) {
 
 struct kdrive *get_kdrive( int i )
 	{ return (i >= 0 && i < 32) ? drives[i] : NULL; }
+
+/*
+ * Looks for a drive by its sysname
+ * Returns 0 if it was found, if not, -1
+ */
+int find_and_get_drive(char name[16], struct kdrive** drive) {
+    for (int i = 0; i < 32; i++) {
+        if (!drives[i]) continue;
+
+        if (strcmp(name, drives[i]->sysname) == 0) {
+            (*drive) = drives[i];
+            return 0;
+        }
+    }
+    return -1;
+}

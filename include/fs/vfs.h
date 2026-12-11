@@ -59,7 +59,7 @@ struct vfs_inode_ops {
 struct vfs_filesystem {
     char name[64];
     struct vfs_inode* root;
-    void* reserved;
+    struct filesystem* fs_father;
 
     u32 disabled : 1;
 };
@@ -75,7 +75,7 @@ struct dentry {
     char path[4096];
 };
 
-u8 vfs_is_root_mounted();
+struct vfs_filesystem* vfs_get_root();
 
 struct vfs_inode* vfs_inode_find(struct vfs_filesystem* fs, u64 ino);
 struct vfs_inode* vfs_inode_create(struct vfs_filesystem* fs, u64 ino);

@@ -17,13 +17,13 @@ size_t fat32_vfs_read_file(struct vfs_inode* inode, size_t offset, u8* buffer, s
     { return fat32_file_read(inode->reserved, offset, count, buffer); }
 
 int fat32_vfs_mkdir(struct vfs_inode* inode, const char* name)
-    { return fat32_mkdir(inode->fs->reserved, inode->ino, name); }
+    { return fat32_mkdir(inode->fs->fs_father, inode->ino, name); }
 
 int fat32_vfs_create(struct vfs_inode* inode, const char* name)
-    { return fat32_create_file(inode->fs->reserved, inode->ino, (char*)name, (const u8*)"", 0); }
+    { return fat32_create_file(inode->fs->fs_father, inode->ino, (char*)name, (const u8*)"", 0); }
 
 int fat32_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer) {
-    struct filesystem_entries entries = fat32_get_dir_entries(inode->fs->reserved, inode->ino);
+    struct filesystem_entries entries = fat32_get_dir_entries(inode->fs->fs_father, inode->ino);
 
     // printf("wanted %s\n", name);
 
@@ -69,7 +69,7 @@ struct vfs_dir* fat32_vfs_opendir(struct vfs_inode* inode) {
     struct vfs_dir* dir = kmalloc(sizeof(struct vfs_dir));
     if (!dir) return NULL;
 
-    u32 son_cluster = fat32_next_cluster(((struct filesystem*)inode->fs->reserved)->drive, ((struct filesystem_file*)inode->reserved)->userdata1, inode->ino);
+    u32 son_cluster = fat32_next_cluster(((struct filesystem*)inode->fs->fs_father)->drive, ((struct filesystem_file*)inode->reserved)->userdata1, inode->ino);
 
     dir->inode = inode;
     dir->current = vfs_inode_create(inode->fs, son_cluster);

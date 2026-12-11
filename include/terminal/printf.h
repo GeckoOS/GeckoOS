@@ -15,7 +15,7 @@ int printf(const char *fmt, ...);
 int snprintf(char *buf, size_t siz, const char *fmt, ...);
 void set_printf_color(u8 color);
 
-#ifdef SERIAL_ENABLED
+#ifdef DEBUG
 
 #include <drivers/serial.h>
 

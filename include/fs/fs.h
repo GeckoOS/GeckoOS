@@ -7,7 +7,7 @@
 #include <sys/types.h>
 
 #define FILENAME_MAX 256
-//Virtual file system 
+//Virtual file system
 
 // Fileystem types
 #define FS_TYPE_NA      0   // Not found / error
@@ -98,7 +98,7 @@ struct filesystem_type {
 
 struct filesystem *fs_partition_open( struct kdrive *drive, struct partition *partition );
 
-int fsmount(struct kdrive* d);
+int partitions_alloc(struct kdrive* d);
 struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition* partition);
 
 #endif

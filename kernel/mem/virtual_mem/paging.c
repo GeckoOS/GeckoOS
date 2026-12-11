@@ -187,8 +187,6 @@ void page_fault(registers_t* regs) {
     int id = regs->err_code & 0x10;          // Caused by an instruction fetch?
     ((void)id);
 
-    reset_writting_pos();
-
     set_printf_color(VGA_COLOR_LIGHT_BLUE);
 
     printf("Page fault! ( ");

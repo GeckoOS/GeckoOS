@@ -27,7 +27,6 @@ struct ide_device {
     u16 Capabilities;
     u32 CommandSets;
     u32 Size;        // Size in sector
-    u32 SectorSize;
     u8  Model[41];
 } ide_devices[4];
 
@@ -154,17 +153,11 @@ u8 ide_match_error(u32 drive, u8 err) {
     return err;
 }
 
-<<<<<<< HEAD
-static long ide_drives_read(struct kdrive* drive, u64 lba, size_t count, u8* buffer)
-    { return ide_ata_access(ATA_READ, drive->userdata1, lba, count, 0, (u32)(size_t)buffer); }
-static long ide_drives_write(struct kdrive* drive, u64 lba, size_t count, const u8* buffer)
-    { return ide_ata_access(ATA_WRITE, drive->userdata1, lba, count, 0, (u32)(size_t)buffer); }
-=======
 /*
     kdrive callbacks: return the number of sectors transferred or a negative value on error.
     ide_ata_access can only move 255 sectors at a time and returns 0 on success.
 */
-static long ide_drives_access(u8 direction, struct kdrive_t* drive, u64 lba, size_t count, u8* buffer) {
+static long ide_drives_access(u8 direction, struct kdrive* drive, u64 lba, size_t count, u8* buffer) {
     size_t done = 0;
 
     if (lba + count > drive->size_in_sectors || lba + count > 0xFFFFFFFFULL)
@@ -179,11 +172,10 @@ static long ide_drives_access(u8 direction, struct kdrive_t* drive, u64 lba, siz
 
     return (long)done;
 }
-static long ide_drives_read(struct kdrive_t* drive, u64 lba, size_t count, u8* buffer)
+static long ide_drives_read(struct kdrive* drive, u64 lba, size_t count, u8* buffer)
     { return ide_drives_access(ATA_READ, drive, lba, count, buffer); }
-static long ide_drives_write(struct kdrive_t* drive, u64 lba, size_t count, const u8* buffer)
+static long ide_drives_write(struct kdrive* drive, u64 lba, size_t count, const u8* buffer)
     { return ide_drives_access(ATA_WRITE, drive, lba, count, (u8*)buffer); }
->>>>>>> main
 
 void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
     int i, j, k, count = 0;
@@ -256,33 +248,24 @@ void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
                 ide_devices[count].Model[k + 1] = ide_buf[ATA_IDENT_MODEL + k];
             }
 
-            u32 logical_sector_size;
-            if ((ide_buf[ATA_IDENT_FIELDVALID] & (1 << 12)) == 0)
-                logical_sector_size = 512;
-            else
-                logical_sector_size = ((u32)ide_buf[117] | ((u32)ide_buf[118] << 16)) * 2;
-
-            ide_devices[count].SectorSize = logical_sector_size;
-
-            #ifdef DEBUG
-                dprintf("disk sector size: %d\n", logical_sector_size);
-            #endif
-
             count++;
         }
 
     for (i = 0; i < 4; i++)
         if (ide_devices[i].Reserved) {
-            struct kdrive* drive = kmalloc(sizeof(struct kdrive));
-            memset(drive, 0, sizeof(*drive));
-
-            if (ide_devices[i].Size) {
-                npf_snprintf_(drive->name, 64, "IDE Drive %d - %s", i, ide_devices[i].Model);
-                drive->userdata1 = i;
-                drive->read = ide_drives_read;
-                drive->write = ide_drives_write;
-                drive->sector_size = ide_devices[i].SectorSize;
-                register_kdrive(drive);
+            // Only ATA disks can be accessed through ide_ata_access (ATAPI uses 2048 byte sectors and packets)
+            if (ide_devices[i].Size && ide_devices[i].Type == IDE_ATA) {
+                struct kdrive* drive = kmalloc(sizeof(struct kdrive));
+                if (drive) {
+                    memset(drive, 0, sizeof(*drive));
+                    npf_snprintf_(drive->name, 64, "IDE Drive %d - %s", i, ide_devices[i].Model);
+                    drive->userdata1 = i;
+                    drive->read = ide_drives_read;
+                    drive->write = ide_drives_write;
+                    drive->sector_size = 512; // Hardcoded sector size
+                    drive->size_in_sectors = ide_devices[i].Size;
+                    register_kdrive(drive);
+                }
             }
 
             #ifdef DEBUG

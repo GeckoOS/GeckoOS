@@ -21,8 +21,8 @@ static struct vfs_inode* vfs_cache;
 
 char tmp[PATH_MAX];
 
-u8 vfs_is_root_mounted()
-    { return (u64)root_vfs; }
+struct vfs_filesystem* vfs_get_root()
+    { return root_vfs; }
 
 int vfs_fat32_init() {
     if (vfs_ops[FS_TYPE_FAT32]) return 0;
@@ -109,7 +109,7 @@ int vfs_fs_create_vfs(struct filesystem* fs) {
     }
     filesystem->root->ops = vfs_ops[fs->fs_type];
     filesystem->root->ino = fs->root_dir.userdata2;
-    filesystem->reserved = fs;
+    filesystem->fs_father = fs;
 
     return 0;
 }

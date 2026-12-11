@@ -67,6 +67,7 @@ struct filesystem *fs_partition_open(struct kdrive *drive, struct partition *par
 
         return NULL;
     }
+
     if (!partition->fs_driver->type) {
         printf("There is no filesystem in this partition\n");
         return NULL;
@@ -79,34 +80,21 @@ struct filesystem *fs_partition_open(struct kdrive *drive, struct partition *par
 	return ret;
 }
 
-int fsmount(struct kdrive* d) {
-    struct partition* partition = NULL;
+
+/*
+ * Allocs the filesystem for every partition in a drive
+ */
+int partitions_alloc(struct kdrive* d) {
     for (int i = 0; i < d->partitions.count; i++) {
-        if (IS_PARTITION_READ_ONLY((&d->partitions.partitions[i])) && IS_PARTITION_FORCE_WRITING((&d->partitions.partitions[i])))
-            continue;
-
         fs_partition_open(d, &d->partitions.partitions[i]);
-        partition = &d->partitions.partitions[i];
-        if (d->partitions.partitions[i].fs) break;
+
+        if (!d->partitions.partitions[i].fs) {
+#ifdef DEBUG
+            dprintf("partition %d allocation failed\n", i);
+#endif
+            d->partitions.partitions->disabled = 1;
+        }
     }
-    if (!partition) {
-        set_printf_color(VGA_COLOR_RED);
-            printf("Filesystem mount failed. No partition available\n");
-        set_printf_color(VGA_COLOR_WHITE);
-
-        return -1;
-    }
-
-    if (!partition->fs || partition->fs->fs_type == FS_TYPE_NA) {
-        set_printf_color(VGA_COLOR_RED);
-            printf("Filesystem mount failed\n");
-        set_printf_color(VGA_COLOR_WHITE);
-
-        return -1;
-    }
-
-    printf("Filesystem mounted successfully with %s:%s.\n\n", d->sysname, d->partitions.partitions->sysname ? d->partitions.partitions->sysname : "N/A");
-    memcpy(partition->fs->volume_name, d->sysname, sizeof(d->sysname));
 
     return 0;
 }

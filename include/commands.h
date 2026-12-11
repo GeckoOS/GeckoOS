@@ -49,6 +49,7 @@ static void cmd_runelf(char *args, u8 color);
 static void cmd_showdrives(char *args, u8 color);
 static void cmd_mounts(char *args, u8 color);
 static void cmd_cd(char *args, u8 color);
+static void cmd_remountdrive(char *args, u8 color);
 
 // Network
 static void cmd_ping(char *args, u8 color);

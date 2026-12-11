@@ -30,6 +30,7 @@ struct partition
 		4		 Automount
 		And the rest are unused
 	*/
+	u8 disabled : 1;
 	struct gpt_partition_extra* gpt; // More information about the partition (This is only used in GPT disks)
 	struct filesystem* fs;
 };
@@ -39,7 +40,9 @@ enum partition_type_t
 	PARTITION_NONE, // Or RAW
 	PARTITION_MBR,
 	PARTITION_GPT,
-	PARTITION_GPT_SECURITY_PARTITION
+	PARTITION_GPT_SECURITY_PARTITION,
+
+	PARTITION_ERROR = 0xFF
 };
 
 struct partition_table_t
