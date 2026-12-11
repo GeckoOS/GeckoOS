@@ -222,6 +222,8 @@ void kmain() {
     vfs_mkdir_path("/dev");
     vfs_mount("/dev", devfs);
 
+    printf("Filesystem mounted with %s:%s\n", drive->sysname, partition->sysname);
+
 loop:
     printf("\n");
     #ifdef DEBUG
