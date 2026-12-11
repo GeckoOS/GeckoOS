@@ -5,7 +5,7 @@
 #include <mem/physical_mem.h>
 #include <mem/paging.h>
 #include <gk/io.h>
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <sys/types.h>
 #include <arch/x86_64/isr.h>
 #include <drivers/vga.h>
@@ -147,7 +147,7 @@ void execute_process(Process *proc)
     u64 entry_point = proc->threads[0].regs.rip;
     u64 proc_stack  = proc->threads[0].regs.rsp;
     vmm_set_pml4(proc->pml4);
-    
+
     __asm__ __volatile__(
         "cli\n"
         "pushq $0x10\n"         /* SS */

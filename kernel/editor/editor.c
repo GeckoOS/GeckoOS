@@ -156,7 +156,7 @@ static void ed_move_down(void) {
     ed_cur = ed_line_start(line + 1) + col;
 }
 //save
-static void ed_save(struct drive_fs_t *fs) {
+static void ed_save(struct filesystem *fs) {
     #if 0
     if (!fs) {
         ed_fill_row(ED_H - 1, ed_color_status);
@@ -173,12 +173,12 @@ static void ed_save(struct drive_fs_t *fs) {
 }
 
 #if 0
-static void ed_load(struct drive_fs_t *fs) {
+static void ed_load(struct filesystem *fs) {
     ed_len = 0;
     ed_buf[0] = '\0';
     if (!fs) return;
 
-    struct fs_entries_t entries = fs->root_dir.get_entries(&fs->root_dir);
+    struct filesystem_entries entries = fs->root_dir.get_entries(&fs->root_dir);
     int found = -1;
     for (int i = 0; i < (int)entries.count; i++) {
         if (entries.entries[i].type != ENTRY_FILE) continue;
@@ -216,7 +216,7 @@ static void ed_strcpy(char *dst, const char *src, int maxlen) {
     dst[i] = '\0';
 }
 
-void editor_run(struct drive_fs_t *fs, const char *filename, u8 color) {
+void editor_run(struct filesystem *fs, const char *filename, u8 color) {
     ed_strcpy(ed_filename, filename, 32);
     ed_len      = 0;    // ed_load is disabled, so don't keep the previous session's text
     ed_buf[0]   = '\0';

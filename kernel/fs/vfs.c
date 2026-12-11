@@ -9,34 +9,50 @@
 #include <sys/errno.h>
 #include <terminal/terminal.h>
 
-struct vfs_inode_ops* vfs_ops[4]; // 0 = FAT32, 1 = devfs
+/*
+    Before you start using a new filesystem, you have
+    to initialize its vfs filesystem ops: vfs_fat32_init, vfs_devfs_init
+*/
 
-struct vfs_filesystem* vfs[16];
+struct vfs_inode_ops* vfs_ops[4]; // 1 = FAT32, 3 = devfs
+
 struct vfs_filesystem* root_vfs;
 static struct vfs_inode* vfs_cache;
 
-void vfs_fat32_init() {
-    if (vfs_ops[VFS_OPS_FAT32]) return;
+char tmp[PATH_MAX];
 
-    struct vfs_inode_ops* ops = (vfs_ops[VFS_OPS_FAT32] = kmalloc(sizeof(struct vfs_inode_ops)));
-    memset(ops, 0, sizeof(struct vfs_inode_ops)); // Unset operations must be NULL, not garbage
+struct vfs_filesystem* vfs_get_root()
+    { return root_vfs; }
+
+int vfs_fat32_init() {
+    if (vfs_ops[FS_TYPE_FAT32]) return 0;
+
+    struct vfs_inode_ops* ops = (vfs_ops[FS_TYPE_FAT32] = kmalloc(sizeof(struct vfs_inode_ops)));
+    if (!ops) return -ENOMEM;
+
     ops->read = fat32_vfs_read_file;
     ops->lookup = fat32_vfs_lookup;
     ops->write = fat32_vfs_write_file;
     ops->mkdir = fat32_vfs_mkdir;
     ops->create = fat32_vfs_create;
     ops->opendir = fat32_vfs_opendir;
-}
-void vfs_devfs_init() {
-    if (vfs_ops[VFS_OPS_DEVFS]) return;
 
-    struct vfs_inode_ops* ops = (vfs_ops[VFS_OPS_DEVFS] = kmalloc(sizeof(struct vfs_inode_ops)));
+    return 0;
+}
+int vfs_devfs_init() {
+    if (vfs_ops[FS_TYPE_DEVFS]) return 0;
+
+    struct vfs_inode_ops* ops = (vfs_ops[FS_TYPE_DEVFS] = kmalloc(sizeof(struct vfs_inode_ops)));
+    if (!ops) return -ENOMEM;
     memset(ops, 0, sizeof(struct vfs_inode_ops)); // Unset operations must be NULL, not garbage
+
     ops->read = devfs_vfs_read;
     ops->lookup = devfs_vfs_lookup;
     ops->write = devfs_vfs_write;
     ops->mkdir = devfs_vfs_mkdir;
     ops->create = devfs_vfs_create;
+
+    return 0;
 }
 
 struct vfs_inode* vfs_inode_find(struct vfs_filesystem* fs, u64 ino) {
@@ -70,15 +86,11 @@ struct vfs_inode* vfs_inode_create(struct vfs_filesystem* fs, u64 ino) {
 
     return inode;
 }
-int vfs_add_fs(struct drive_fs_t* fs) {
-    int index = 0;
-    while (index < 16 && vfs[index]) index++;
-    if (index >= 16) return -ENOMEM;
-
+int vfs_fs_create_vfs(struct filesystem* fs) {
     struct vfs_filesystem* filesystem = kmalloc(sizeof(struct vfs_filesystem));
-    if (!filesystem) return -ENOMEM;
-    memset(filesystem, 0, sizeof(struct vfs_filesystem));
+    // TODO: Mem checker
     memcpy(filesystem->name, fs->volume_name, sizeof(fs->volume_name));
+    fs->vfs = filesystem;
 
     filesystem->root = kmalloc(sizeof(struct vfs_inode));
     if (!filesystem->root) {
@@ -86,30 +98,24 @@ int vfs_add_fs(struct drive_fs_t* fs) {
         return -ENOMEM;
     }
     memset(filesystem->root, 0, sizeof(struct vfs_inode));
-    vfs[index] = filesystem;
 
     filesystem->root->fs = filesystem;
     filesystem->root->mode = VFS_DIR;
-    filesystem->root->ops = vfs_ops[VFS_OPS_FAT32]; // TODO: add support for more filesystems
+    if (!fs->fs_type) {
+        #ifdef DEBUG
+            dprintf("tried to create a vfs with a filesystem with no driver\n");
+        #endif
+        return -1;
+    }
+    filesystem->root->ops = vfs_ops[fs->fs_type];
     filesystem->root->ino = fs->root_dir.userdata2;
-    filesystem->reserved = fs;
+    filesystem->fs_father = fs;
 
-    return index;
-}
-int vfs_add_vfs(struct vfs_filesystem* fs) {
-    if (!fs) return -EINVAL;
-
-    int index = 0;
-    while (index < 16 && vfs[index]) index++;
-    if (index >= 16) return -ENOMEM;
-
-    vfs[index] = fs;
-
-    return index;
+    return 0;
 }
 
-struct vfs_filesystem* get_vfs_(int index) { return (index >= 0 && index < 16) ? vfs[index] : NULL; }
-void vfs_set_root_(struct vfs_filesystem* vfs) { root_vfs = vfs; }
+void vfs_set_leader(struct vfs_filesystem* vfs)
+    { root_vfs = vfs; }
 
 int vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer) {
     if (!inode || !inode->ops || !inode->ops->lookup) return -ENOENT;
@@ -262,16 +268,17 @@ struct vfs_file* vfs_open_path(const char* path, u32 flags) {
     if (VFS_DIR == inode->mode) return NULL;
 
     file = kmalloc(sizeof(struct vfs_file));
-    if (!file) goto file_kmalloc_err;
+    if (!file) goto err;
     memset(file, 0, sizeof(struct vfs_file));
 
     file->inode = inode;
     file->flags = flags;
 
     return file;
-
-file_kmalloc_err:
-    pretty_printf("var file: no memory available")
+err:
+#ifdef DEBUG
+    dprintf("memory allocator failed (no mem available)\n");
+#endif
 
     return NULL;
 }

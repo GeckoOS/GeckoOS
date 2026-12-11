@@ -7,6 +7,10 @@
 #include <drivers/drives.h>
 #include <fs/fs.h>
 
+#define FAT32_SIGNATURE_POS 0x1FE
+#define FAT32_SIGNATURE1    0x55
+#define FAT32_SIGNATURE2    0xAA
+
 typedef struct __attribute__((packed)) {
     u8  jmp_boot[3];
     u8  oem_name[8];
@@ -49,30 +53,29 @@ typedef struct {
     u32  total_sectors;
     u32  sectors_per_fat;
     u8   mounted;
-    struct kdrive_t *drive;
+    struct kdrive *drive;
 } FAT32_Volume;
 
-// FAT32 file system implementation
-struct drive_fs_t *fat32_drive_open( struct kdrive_t *drive, struct partition_t *partition );
-struct drive_fs_t *fat32_drive_close( struct drive_fs_t *fs );
+struct filesystem *fat32_drive_open( struct kdrive *drive, struct partition *partition );
+struct filesystem *fat32_drive_close( struct filesystem *fs );
 
-int fat32_create_file( struct drive_fs_t *fs, u32 dir_cluster, char *name,
+int fat32_create_file( struct filesystem *fs, u32 dir_cluster, char *name,
                        const u8 *content, size_t len );
 
-int fat32_delete_file( struct drive_fs_t *fs, char *name );
+int fat32_delete_file( struct filesystem *fs, char *name );
 
-// int fat32_append_file( struct drive_fs_t *fs, char *name,
+// int fat32_append_file( struct filesystem *fs, char *name,
 //                        const u8 *content, size_t len );
 
-struct fs_entries_t fat32_get_dir_entries(struct drive_fs_t *fs, u32 dir_cluster);
+struct filesystem_entries fat32_get_dir_entries(struct filesystem *fs, u32 dir_cluster);
 
-int fat32_mkdir(struct drive_fs_t *fs, u32 dir_cluster, const char *name);
+int fat32_mkdir(struct filesystem *fs, u32 dir_cluster, const char *name);
 
-void fat32_print_info( struct drive_fs_t *fs, u8 color );
+void fat32_print_info( struct filesystem *fs, u8 color );
 
-size_t fat32_write_file(struct drive_file_t* file, size_t offset, const u8 *content, size_t len);
-size_t fat32_file_read(struct drive_file_t* file, u32 offset, size_t len, u8 *buf);
-u32 fat32_next_cluster(struct kdrive_t *drive, FAT32_Volume *pvol,
+size_t fat32_write_file(struct filesystem_file* file, size_t offset, const u8 *content, size_t len);
+size_t fat32_file_read(struct filesystem_file* file, u32 offset, size_t len, u8 *buf);
+u32 fat32_next_cluster(struct kdrive *drive, FAT32_Volume *pvol,
                                    u32 cluster);
 
 #endif // FAT32_H

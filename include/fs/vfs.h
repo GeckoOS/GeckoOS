@@ -5,10 +5,6 @@
 
 #define PATH_MAX 4096
 
-// VFS options
-#define VFS_OPS_FAT32 0
-#define VFS_OPS_DEVFS 1
-
 #define VFS_DIR                 1 // just a directory
 #define VFS_FILE                2 // just a file
 #define VFS_CHARACTER_DEVICE    3 // a character file like /dev/null
@@ -63,7 +59,9 @@ struct vfs_inode_ops {
 struct vfs_filesystem {
     char name[64];
     struct vfs_inode* root;
-    void* reserved;
+    struct filesystem* fs_father;
+
+    u32 disabled : 1;
 };
 
 struct vfs_file {
@@ -77,14 +75,15 @@ struct dentry {
     char path[4096];
 };
 
+struct vfs_filesystem* vfs_get_root();
+
 struct vfs_inode* vfs_inode_find(struct vfs_filesystem* fs, u64 ino);
 struct vfs_inode* vfs_inode_create(struct vfs_filesystem* fs, u64 ino);
 
-int vfs_add_fs(struct drive_fs_t* fs);
-int vfs_add_vfs(struct vfs_filesystem* vfs);
+int vfs_fs_create_vfs(struct filesystem* fs);
 
-void vfs_fat32_init();
-void vfs_devfs_init();
+int vfs_fat32_init();
+int vfs_devfs_init();
 
 int vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode** buffer);
 int vfs_lookup_path(const char* path, struct vfs_inode** buffer);
@@ -97,8 +96,7 @@ size_t vfs_write(struct vfs_inode* inode, const u8* buffer, size_t count, size_t
 size_t vfs_write_path(const char* path, const u8* buffer, size_t count, size_t offset);
 int vfs_write_file(struct vfs_file* file, const u8* buffer, size_t count);
 
-void vfs_set_root_(struct vfs_filesystem* vfs);
-struct vfs_filesystem* get_vfs_(int index);
+void vfs_set_leader(struct vfs_filesystem* vfs);
 
 int vfs_mount(const char* name, struct vfs_filesystem* vfs);
 int vfs_umount(const char* name);

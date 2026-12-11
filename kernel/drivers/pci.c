@@ -413,7 +413,7 @@ static void pci_filter(struct pci_dev *dev) {
                     printf("  [%02x:%02x.%d] IDE Controller\n",
                         bus, slot, fn);
                 #endif
-                
+
                 ide_init(0x1F0, 0x3F6, 0x170, 0x376, 0x000);
             }
             break;

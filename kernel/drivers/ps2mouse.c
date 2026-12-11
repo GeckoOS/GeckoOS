@@ -1,5 +1,5 @@
 
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <drivers/ps2mouse.h>
 #include <drivers/ps2.h>
 #include <arch/x86_64/irq.h>

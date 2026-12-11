@@ -161,16 +161,16 @@ u64 mmio_map(u64 phys, u64 size) // Returns a virtual address
 int mmio_unmap(u64 virt, u64 size) {
     page_table_t *pml4 = vmm_get_pml4();
     if (!pml4) return -1;
-    
+
     u64 virt_aligned = virt & ~(PAGE_SIZE - 1);
     u64 offset = virt - virt_aligned;
     u64 pages = (size + offset + PAGE_SIZE - 1) / PAGE_SIZE;
-    
+
     for (u64 i = 0; i < pages; i++) {
         // Unmap the page (set entry to 0)
         vmm_unmap(pml4, virt_aligned + i * PAGE_SIZE) ;
     }
-    
+
     return 0;
 }
 
@@ -187,12 +187,10 @@ void page_fault(registers_t* regs) {
     int id = regs->err_code & 0x10;          // Caused by an instruction fetch?
     ((void)id);
 
-    reset_writting_pos();
-
     set_printf_color(VGA_COLOR_LIGHT_BLUE);
 
     printf("Page fault! ( ");
-    
+
     if (present) printf("protection-violation ");
     else printf("not-present ");
     if (rw) printf("write ");
@@ -204,4 +202,4 @@ void page_fault(registers_t* regs) {
     set_printf_color(VGA_COLOR_CYAN);
     printf("0x%llx", cr2);
     for (;;) halt();
-} 
+}

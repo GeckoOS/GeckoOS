@@ -1,7 +1,9 @@
+#include "drivers/drives.h"
+#include "fs/fs.h"
 #include <drivers/acpi/acpi-driver.h>
-#include <drivers/apic/lapic.h>
+#include <drivers/clock/lapic.h>
 #include <drivers/ps2.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <mem/mmu.h>
 #include <colors.h>
 #include <commands.h>
@@ -13,6 +15,7 @@
 #include <net/arp.h>
 #include <net/net.h>
 #include <terminal/terminal.h>
+#include <terminal/printf.h>
 #include <drivers/pci.h>
 #include <fs/types/devfs.h>
 #include <sys/errno.h>
@@ -20,9 +23,7 @@
 #   ifdef ACPI_ENABLED
 #       include <drivers/acpi/acpi.h>
 #   endif
-#endif
-#ifdef SERIAL_ENABLED
-#   include <drivers/serial.h>
+    #include <drivers/serial.h>
 #endif
 
 #define GECKO_VERSION "26.03"
@@ -51,7 +52,7 @@ driver_init drivers[] = {
 extern u64 _data_start;
 
 __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
-    #ifdef SERIAL_ENABLED
+    #ifdef DEBUG
         serial_init();
     #endif
 
@@ -96,17 +97,11 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
 
     init_idt();
     irq_install();
-    if (!has_apic) {
-        sti(); // The APIC path enables interrupts once the LAPIC/IOAPIC are ready
-        // pit_timer_wait_ms() (IDE, e1000...) spins forever if the PIT isn't running
-        start_pit_timer(PITHZ);
-    }
 
     if (has_apic) {
         cli();
         if (lapic_init())
             printf("Setting up LAPIC failed.");
-        
         ioapic_init();
         sti();
 
@@ -122,11 +117,15 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
                 acpi_aml_init(global_acpi);
             #endif
         #endif
+    } else {
+        sti(); // The APIC path enables interrupts once the LAPIC/IOAPIC are ready
+        // pit_timer_wait_ms() (IDE, e1000...) spins forever if the PIT isn't running
+        start_pit_timer(PITHZ);
     }
 
     register_interrupt_handler(INT_PAGEFAULT, page_fault);
     register_interrupt_handler(INT_INVINS, ud_exception_handler);
-    
+
     for (int i = 0; i < (sizeof(drivers) / sizeof(drivers[0])); i++) drivers[i]();
     if (has_ps2mouse_support) mouse_init();
 
@@ -148,35 +147,85 @@ __attribute__((section(".text.entry"))) void _entry(u64 mbi) {
     kmain();
 }
 
-void kmain() {
-    int i;
+static void init_partitions() {
+    /*
+        First we create every partition filesystem of every disk
+    */
+    struct kdrive* drive;
+    int drive_index;
 
-    struct kdrive_t* drive;
-    for (i = 0; i < 32; i++) { // Note: Hardcode size
-        if (!(drive = get_kdrive(i))) continue;
-        fsmount(drive);
+    for (drive_index = 0; drive_index < 32; drive_index++) { // Note: Hardcode size
+        if (!(drive = get_kdrive(drive_index))) continue;
+        partitions_alloc(drive);
+    }
+}
+
+static struct kdrive* choose_main_drive() {
+    struct kdrive* match;
+    int drive_index;
+
+    for (drive_index = 0; drive_index < 32; drive_index++) {
+        if (!(match = get_kdrive(drive_index))) continue;
+
+        if (IS_DRIVE_DISABLED(match))
+            continue;
+        break;
     }
 
-    if (!fss[actual_fs]) {
-        printf("There is no filesystem available\n");
+    return match;
+}
+
+static struct partition* choose_main_partition(struct kdrive* drive) {
+    struct partition* partition = drive->partitions.partitions;
+    struct partition* comparation;
+
+    for (int i = 0; i < drive->partitions.count; i++) {
+        /*
+            Choose the biggest partition, checks if it is read only or force writing
+            and if it has a filesystem
+        */
+        comparation = &drive->partitions.partitions[i];
+
+        if ((comparation->size > partition->size) && !comparation->disabled)
+            if (!(comparation->flags & PARTITION_FLAG_READ_ONLY) || (comparation->flags & PARTITION_FLAG_FORCE_WRITING))
+                    if (comparation->fs && !comparation->disabled)
+                        partition = comparation;
+    }
+
+    return partition;
+}
+
+void kmain() {
+    init_partitions();
+
+    struct kdrive* drive = choose_main_drive();
+    if (!drive) {
+        printf("There is no drive available\n");
         goto loop;
     }
 
-    // Adds the first drive partition's filesystem to the virtual filesystems array
-    vfs_add_fs(fss[actual_fs]);
+    struct partition* partition = choose_main_partition(drive);
+    if (!partition || !partition->fs) {
+        printf("There is no partitions in that drive, or we don't support it\n");
+        goto loop;
+    }
 
-    // Adds the devfs to the virtual filesystems array
+    vfs_fs_create_vfs(partition->fs);
+
     vfs_devfs_init();
-    vfs_add_vfs(create_devfs());
+    struct vfs_filesystem* devfs = create_devfs();
 
-    // Set the first virtual filesystem as the root one
-    vfs_set_root_(get_vfs_(0));
+    // Set the partition as the root
+    vfs_set_leader(partition->fs->vfs);
 
     // Create /dev in the main filesystem and mount devfs there
     vfs_mkdir_path("/dev");
-    vfs_mount("/dev", get_vfs_(1));
+    vfs_mount("/dev", devfs);
+
+    printf("Filesystem mounted with %s:%s\n", drive->sysname, partition->sysname);
 
 loop:
+    printf("\n");
     #ifdef DEBUG
         dprintf("booted up\n");
     #endif

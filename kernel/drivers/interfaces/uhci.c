@@ -24,7 +24,7 @@
 #include <drivers/interfaces/uhci.h>
 #include <drivers/hid/keyboard.h>
 #include <drivers/pci.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <arch/x86_64/irq.h>
 #include <arch/x86_64/isr.h>
 #include <drivers/usb/host/uhci-hcd.h>

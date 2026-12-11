@@ -7,51 +7,55 @@
 #include <sys/types.h>
 
 #define FILENAME_MAX 256
-//Virtual file system 
+//Virtual file system
+
+// Fileystem types
+#define FS_TYPE_NA      0   // Not found / error
+#define FS_TYPE_FAT32   1   // FAT32
+#define FS_TYPE_EXT4    2   // EXT4
+#define FS_TYPE_DEVFS   3   // DEVFS
 
 // nfoxers - forward declaration to fix -Wvisibility
-struct drive_file_t;
-struct drive_fs_t;
-struct drive_dir_t;
+struct filesystem_file;
+struct filesystem;
+struct filesystem_dir;
 
-typedef size_t (*fn_df_read)(struct drive_file_t *, size_t offset, size_t count, u8 *data);
-typedef size_t (*fn_df_write)(struct drive_file_t *, size_t offset, size_t count, const u8 *data);
-typedef size_t (*fn_df_truncate)(struct drive_file_t *, size_t size, const u8 *data);
-typedef size_t (*fn_df_open)(struct drive_file_t *);
-typedef size_t (*fn_df_close)(struct drive_file_t *);
+typedef size_t (*fn_df_read)(struct filesystem_file *, size_t offset, size_t count, u8 *data);
+typedef size_t (*fn_df_write)(struct filesystem_file *, size_t offset, size_t count, const u8 *data);
 
-typedef struct fs_entries_t (*fn_get_entries)(struct drive_dir_t *);
+typedef struct filesystem_entries (*fn_get_entries)(struct filesystem_dir *);
 
-typedef struct fs_entries_t (*fn_root_get_entries)(struct drive_fs_t *);
+typedef struct filesystem_entries (*fn_root_get_entries)(struct filesystem *);
 
-typedef struct drive_dir_t *(*fn_get_root_entry)(struct drive_fs_t *);
+typedef struct filesystem_dir *(*fn_get_root_entry)(struct filesystem *);
 
-enum drive_entry_type_t
+enum filesystem_entry_type
 {
 	ENTRY_FILE = 2,
 	ENTRY_DIRECTORY = 1,
 	ENTRY_LINK = 3,
 };
 
-struct drive_file_t
+struct filesystem_file
 {
-	enum drive_entry_type_t type;
+	enum filesystem_entry_type type;
 	char name[FILENAME_MAX];
-	struct drive_fs_t *fs;
+	struct filesystem *fs;
 	size_t file_size;
+
 	void *userdata1;
 	size_t userdata2;
 	size_t userdata3;
 	size_t userdata4;
 };
 
-typedef struct fs_entries_t (*fs_get_dir_entries_t)(struct drive_dir_t*);
+typedef struct filesystem_entries (*fs_get_dir_entries_t)(struct filesystem_dir*);
 
-struct drive_dir_t
+struct filesystem_dir
 {
-	enum drive_entry_type_t type;
+	enum filesystem_entry_type type;
 	char name[FILENAME_MAX];
-	struct drive_fs_t *fs;
+	struct filesystem *fs;
 	void *userdata1;
 	size_t userdata2;
 	size_t userdata3;
@@ -59,37 +63,42 @@ struct drive_dir_t
 	fs_get_dir_entries_t get_entries;
 };
 
-typedef union drive_entry_t
+typedef union filesystem_entry
 {
-	enum drive_entry_type_t type;
-	struct drive_dir_t dir;
-	struct drive_file_t file;
-} drive_entry_t;
+	enum filesystem_entry_type type;
+	struct filesystem_dir dir;
+	struct filesystem_file file;
+} filesystem_entry;
 
-struct fs_entries_t
+struct filesystem_entries
 {
 	size_t count;
-	drive_entry_t *entries;
+	filesystem_entry *entries;
 };
 
-struct drive_fs_t
+struct filesystem
 {
 	char volume_name[32];
-	
-	struct kdrive_t *drive;
-	struct partition_t* partition;
+
+	struct kdrive *drive;
+	struct partition* partition;
 
 	void *userdata1;
 	size_t userdata2;
-	struct drive_dir_t root_dir;
+	struct filesystem_dir root_dir;
+
+	u32 fs_type;
+	struct vfs_filesystem* vfs;
 };
 
-struct drive_fs_t *fs_partition_open( struct kdrive_t *drive, struct partition_t *partition );
-void fs_free_entries( struct fs_entries_t *entries );
+struct filesystem_type {
+	struct filesystem* (*driver)(struct kdrive* drive, struct partition* partition);
+	u32 type;
+};
 
-int fsmount(struct kdrive_t* d);
+struct filesystem *fs_partition_open( struct kdrive *drive, struct partition *partition );
 
-extern struct drive_fs_t* fss[16];
-extern int actual_fs;
+int partitions_alloc(struct kdrive* d);
+struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition* partition);
 
 #endif

@@ -10,56 +10,91 @@
 #include <fs/fs.h>
 #include <sys/types.h>
 
-struct drive_fs_t* fss[16];
-int actual_fs = 0;
+// Here because there isn't a file dedicated to these macros
+#define EXT4_SIGNATURE_POS 0x438
+#define EXT4_SIGNATURE1    0x53
+#define EXT4_SIGNATURE2    0xEF
 
-struct drive_fs_t *fs_partition_open(struct kdrive_t *drive, struct partition_t *partition)
+struct filesystem_type* identify_fs_type(struct kdrive* drive, struct partition* partition) {
+    const u64 lba = partition->lba;
+    u8 sector_buffer[512 * 3];
+
+    struct filesystem_type* ret = kmalloc(sizeof(struct filesystem_type));
+    // TODO: Memory check
+
+    ret->type = FS_TYPE_NA;
+    ret->driver = NULL;
+
+    #ifdef CAUTIOUS
+        // Check if that partition is in the drive's partitions
+        for (int i = 0; i < drive->partitions.count; i++)
+            if (&drive->partitions.partitions[i] == partition)
+                goto identify;
+
+        return ret;
+identify:
+    #endif
+
+    drive->read(drive, lba, 2, sector_buffer);
+
+    if (sector_buffer[FAT32_SIGNATURE_POS] == FAT32_SIGNATURE1 && sector_buffer[FAT32_SIGNATURE_POS + 1] == FAT32_SIGNATURE2) {
+        vfs_fat32_init();
+        ret->type = FS_TYPE_FAT32;
+        ret->driver = fat32_drive_open;
+    }
+    if (sector_buffer[EXT4_SIGNATURE_POS] == EXT4_SIGNATURE1 && sector_buffer[EXT4_SIGNATURE_POS + 1] == EXT4_SIGNATURE2) {
+        ret->type = FS_TYPE_EXT4;
+        // No driver associated with ext4 for now
+    }
+
+    return ret;
+}
+
+struct filesystem *fs_partition_open(struct kdrive *drive, struct partition *partition)
 {
-    if (!partition) return NULL;
+    if (!partition->fs_driver) {
+        #ifdef DEBUG
+            dprintf("invalid partition\n");
+        #endif
+        return NULL;
+    }
 
-	switch (partition->type) {
-        case 0xc: // FAT32
-        case 0xb:
-            vfs_fat32_init();
-            return fat32_drive_open(drive, partition);
-        default: break;
-	}
+    if (!partition->fs_driver->driver) {
+        printf("There is no driver associated with this filesystem (filesystem not supported)\n");
+        #ifdef DEBUG
+            dprintf("unsupported filesystem: %d\n", partition->fs_driver->type);
+        #endif
 
-	return 0;
+        return NULL;
+    }
+
+    if (!partition->fs_driver->type) {
+        printf("There is no filesystem in this partition\n");
+        return NULL;
+    }
+
+    struct filesystem* ret = partition->fs_driver->driver(drive, partition);
+    ret->fs_type = partition->fs_driver->type;
+    partition->fs = ret;
+
+	return ret;
 }
 
-#if 0
-void fs_free_entries(struct fs_entries_t *entries) {
-	
-}
+
+/*
+ * Allocs the filesystem for every partition in a drive
+ */
+int partitions_alloc(struct kdrive* d) {
+    for (int i = 0; i < d->partitions.count; i++) {
+        fs_partition_open(d, &d->partitions.partitions[i]);
+
+        if (!d->partitions.partitions[i].fs) {
+#ifdef DEBUG
+            dprintf("partition %d allocation failed\n", i);
 #endif
-
-int fsmount(struct kdrive_t* d) {
-    int i = 0;
-    while (i < 16 && fss[i]) // First free slot (the old loop skipped it by one)
-        i++;
-    if (i >= 16) return -1;
-
-    if (!d->partitions.partitions || d->partitions.count == 0) {
-        printf("Filesystem mount failed. %s has no partitions\n", d->sysname);
-        return -1;
+            d->partitions.partitions->disabled = 1;
+        }
     }
-
-    d->fs = fss[i] = fs_partition_open(d, &d->partitions.partitions[0]);
-    if (!fss[i]) {
-        set_printf_color(VGA_COLOR_RED);
-            printf("Filesystem mount failed. %s is an invalid FAT32 drive\n", d->sysname);
-        set_printf_color(VGA_COLOR_WHITE);
-
-        // The partition table still belongs to the drive (other commands use it), don't free it
-        return -1;
-    }
-    printf("Filesystem mounted successfully with %s:%s.\n\n", d->sysname, d->partitions.partitions->sysname ? d->partitions.partitions->sysname : "N/A");
-    memcpy(fss[i]->volume_name, d->sysname, sizeof(d->sysname));
-
-    // Keep the first mounted filesystem as the active one
-    if (!fss[actual_fs] || actual_fs == i)
-        actual_fs = i;
 
     return 0;
 }

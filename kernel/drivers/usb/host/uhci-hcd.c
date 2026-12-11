@@ -7,7 +7,7 @@
 #include <drivers/usb/host/uhci-hcd.h>
 #include <drivers/interfaces/uhci.h>
 #include <drivers/pci.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <drivers/usb/hcd.h>
 #include <drivers/usb/host/uhci-hub.h>
 #include <drivers/usb/usb-hub.h>
@@ -133,6 +133,8 @@ int uhci_start(struct hcd* hcd) {
     #endif
 
     uhci_hub_control(uhci, SetPortFeature, USB_PORT_FEAT_RESET, 1, 0, 0);
+
+    uhci->rh_numports = count_rh_ports(uhci);
 
     return 0;
 }

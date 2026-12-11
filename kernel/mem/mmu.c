@@ -29,12 +29,12 @@ static header_t* get_free_block(u64 size) {
     }
     return NULL;
 }
- 
+
 static void split_block(header_t* block, u64 size) {
     u64 spare = block->size - size;
     if (spare < sizeof(header_t) + HEAP_ALIGN)
         return;
- 
+
     header_t* rest = (header_t*)((char*)(block + 1) + size);
     rest->size = spare - sizeof(header_t);
     rest->free = 1;
@@ -42,12 +42,12 @@ static void split_block(header_t* block, u64 size) {
     block->next = rest;
     block->size = size;
 }
- 
+
 void* kmalloc(u64 size) {
     if (!size) return NULL;
     if (size > (u64)-1 - (HEAP_ALIGN - 1)) return NULL;
     size = ALIGN(size, HEAP_ALIGN);
- 
+
     header_t* block = get_free_block(size);
     if (!block) {
 #ifdef DEBUG
@@ -55,10 +55,10 @@ void* kmalloc(u64 size) {
 #endif
         return NULL;
     }
- 
+
     split_block(block, size);
     block->free = 0;
- 
+
     return block + 1;
 }
 

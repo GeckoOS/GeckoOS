@@ -9,7 +9,7 @@
 #include <sys/errno.h>
 #include <drivers/interfaces/uhci.h>
 #include <terminal/printf.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 
 // This is only the boot protocol, report protocol will be for later
 

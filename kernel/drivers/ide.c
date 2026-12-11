@@ -1,5 +1,5 @@
 #include <drivers/drives.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <mem/mmu.h>
 #include <gk/io.h>
 #include <drivers/ide.h>
@@ -157,7 +157,7 @@ u8 ide_match_error(u32 drive, u8 err) {
     kdrive callbacks: return the number of sectors transferred or a negative value on error.
     ide_ata_access can only move 255 sectors at a time and returns 0 on success.
 */
-static long ide_drives_access(u8 direction, struct kdrive_t* drive, u64 lba, size_t count, u8* buffer) {
+static long ide_drives_access(u8 direction, struct kdrive* drive, u64 lba, size_t count, u8* buffer) {
     size_t done = 0;
 
     if (lba + count > drive->size_in_sectors || lba + count > 0xFFFFFFFFULL)
@@ -172,9 +172,9 @@ static long ide_drives_access(u8 direction, struct kdrive_t* drive, u64 lba, siz
 
     return (long)done;
 }
-static long ide_drives_read(struct kdrive_t* drive, u64 lba, size_t count, u8* buffer)
+static long ide_drives_read(struct kdrive* drive, u64 lba, size_t count, u8* buffer)
     { return ide_drives_access(ATA_READ, drive, lba, count, buffer); }
-static long ide_drives_write(struct kdrive_t* drive, u64 lba, size_t count, const u8* buffer)
+static long ide_drives_write(struct kdrive* drive, u64 lba, size_t count, const u8* buffer)
     { return ide_drives_access(ATA_WRITE, drive, lba, count, (u8*)buffer); }
 
 void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
@@ -255,7 +255,7 @@ void ide_init(u32 BAR0, u32 BAR1, u32 BAR2, u32 BAR3, u32 BAR4) {
         if (ide_devices[i].Reserved) {
             // Only ATA disks can be accessed through ide_ata_access (ATAPI uses 2048 byte sectors and packets)
             if (ide_devices[i].Size && ide_devices[i].Type == IDE_ATA) {
-                struct kdrive_t* drive = kmalloc(sizeof(struct kdrive_t));
+                struct kdrive* drive = kmalloc(sizeof(struct kdrive));
                 if (drive) {
                     memset(drive, 0, sizeof(*drive));
                     npf_snprintf_(drive->name, 64, "IDE Drive %d - %s", i, ide_devices[i].Model);
@@ -354,8 +354,8 @@ u8 ide_ata_access(u8 direction, u8 drive, u32 lba, u8 numsects, u16 selector, u3
     ide_write(channel, ATA_REG_LBA2,   lba_io[2]);
 
     if (lba_mode == 0 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO;
-    if (lba_mode == 1 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO;   
-    if (lba_mode == 2 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO_EXT;   
+    if (lba_mode == 1 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO;
+    if (lba_mode == 2 && dma == 0 && direction == 0) cmd = ATA_CMD_READ_PIO_EXT;
     if (lba_mode == 0 && dma == 1 && direction == 0) cmd = ATA_CMD_READ_DMA;
     if (lba_mode == 1 && dma == 1 && direction == 0) cmd = ATA_CMD_READ_DMA;
     if (lba_mode == 2 && dma == 1 && direction == 0) cmd = ATA_CMD_READ_DMA_EXT;
@@ -365,7 +365,7 @@ u8 ide_ata_access(u8 direction, u8 drive, u32 lba, u8 numsects, u16 selector, u3
     if (lba_mode == 0 && dma == 1 && direction == 1) cmd = ATA_CMD_WRITE_DMA;
     if (lba_mode == 1 && dma == 1 && direction == 1) cmd = ATA_CMD_WRITE_DMA;
     if (lba_mode == 2 && dma == 1 && direction == 1) cmd = ATA_CMD_WRITE_DMA_EXT;
-    ide_write(channel, ATA_REG_COMMAND, cmd);  
+    ide_write(channel, ATA_REG_COMMAND, cmd);
 
     if (dma)
         if (direction == 0);

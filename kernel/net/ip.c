@@ -5,7 +5,7 @@
 #include <net/icmp.h>
 #include <net/udp.h>
 #include <drivers/e1000.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <sys/std.h>
 
 u16 ip_checksum(void *data, u16 len) {

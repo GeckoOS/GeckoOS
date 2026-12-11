@@ -28,7 +28,7 @@ struct vfs_filesystem* create_devfs() {
 
     root->inode->mode = VFS_DIR;
     root->inode->fs = devfs;
-    root->inode->ops = vfs_ops[VFS_OPS_DEVFS];
+    root->inode->ops = vfs_ops[FS_TYPE_DEVFS];
     root->inode->reserved = root;
 
     root->name = strdup("devfs-root");
@@ -76,7 +76,7 @@ int devfs_vfs_lookup(struct vfs_inode* inode, const char* name, struct vfs_inode
             struct vfs_inode* inod = child->inode;
             if (!inod) return -ENOENT;
 
-            inod->ops = vfs_ops[VFS_OPS_DEVFS];
+            inod->ops = vfs_ops[FS_TYPE_DEVFS];
             inod->reserved = child;
             *buffer = inod;
 
@@ -107,7 +107,7 @@ int devfs_vfs_mkdir(struct vfs_inode* inode, const char* name) {
 
     in->fs = inode->fs;
     in->mode = VFS_DIR;
-    in->ops = vfs_ops[VFS_OPS_DEVFS];
+    in->ops = vfs_ops[FS_TYPE_DEVFS];
     in->reserved = ramfs_n;
 
     ramfs_n->next = node->childrens;
@@ -150,7 +150,7 @@ int devfs_vfs_create(struct vfs_inode* inode, const char* name) {
 
     in->fs = inode->fs;
     in->mode = VFS_FILE;
-    in->ops = vfs_ops[VFS_OPS_DEVFS];
+    in->ops = vfs_ops[FS_TYPE_DEVFS];
     in->reserved = ramfs_n;
 
     ramfs_n->next = node->childrens;

@@ -4,7 +4,7 @@
 #include <sys/types.h>
 #include <drivers/usb/host/uhci-hcd.h>
 #include <terminal/printf.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 
 #define PORT_SIZE   0x02
 #define PORT_OFFSET 0x10

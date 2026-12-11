@@ -9,7 +9,8 @@
 #include <string.h>
 #include <terminal/printf.h>
 #include <arch/x86_64/irq.h>
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
+#include <drivers/clock/hpet.h>
 
 struct acpi* global_acpi;
 
@@ -202,7 +203,7 @@ static int parse_madt_entries(struct acpi* acpi)
 
 static void parse_header(struct acpi* acpi, struct acpi_header* header, u64 raw_addr) {
 #ifdef DEBUG
-        dprintf("acpi header: %.4s\n", header->signature);
+        dprintf("acpi header: %.4s %x\n", header->signature, *(u32*)header->signature);
 #endif
 
     u32 length = header->length;
@@ -214,6 +215,9 @@ static void parse_header(struct acpi* acpi, struct acpi_header* header, u64 raw_
         case 0x50434141: // FADT
             acpi->fadt = (acpi_fadt_t *)mmio_map(
                 raw_addr, length);
+            break;
+        case 0x54455048: // HPET
+            hpet_init((struct hpet*)mmio_map(raw_addr, length));
             break;
         default:
             break;
@@ -356,7 +360,7 @@ int acpi_enable(struct acpi* acpi) {
     // Activate ACPI
     outb(acpi->fadt->smiCommandPort, acpi->fadt->acpiEnable);
 
-    pit_timer_wait_ms(PITHZ * 3);
+    pit_timer_wait_ms(PITHZ * 3); // PITHZ * n: is the formula to get 3 seconds
     while (!(inw(acpi->fadt->pm1aControlBlk) & 1)) halt();
 
     // irq_install_handler(acpi->fadt->sciInterrupt, acpi_irq_handler, 0);

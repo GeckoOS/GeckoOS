@@ -19,7 +19,7 @@ void outl(u16 port, u32 val) {
 u8 inb(u16 port) {
     u8 ret;
     asm volatile ("inb %1, %0" : "=a"(ret) : "Nd"(port));
-    return ret; 
+    return ret;
 }
 
 u16 inw(u16 port) {

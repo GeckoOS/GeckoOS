@@ -1,4 +1,4 @@
-#include <drivers/pit.h>
+#include <drivers/clock/pit.h>
 #include <gk/io.h>
 #include <arch/x86_64/irq.h>
 #include <scheduler/process.h>
@@ -33,14 +33,14 @@ unsigned read_pit_count(void) {
 
 	// Save the interrupt flag instead of leaving interrupts disabled forever
 	asm volatile("pushfq; pop %0; cli" : "=r"(flags) : : "memory");
-	
+
 	outb(0x43, 0b0000000);
-	
+
 	count = inb(0x40);
 	count |= inb(0x40) << 8;
 
 	if (flags & 0x200) sti();
-	
+
 	return count;
 }
 

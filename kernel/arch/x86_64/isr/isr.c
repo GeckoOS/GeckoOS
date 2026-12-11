@@ -17,7 +17,7 @@ void ud_exception_handler(registers_t* regs) {
 
 void register_interrupt_handler(u8 n, isr_t handler) {
     interrupt_handlers[n] = handler;
-} 
+}
 
 const char* interrupt_string_table[] = {
     "Divide Error",
@@ -46,7 +46,7 @@ const char* interrupt_string_table[] = {
 
 void isr_handler(registers_t *regs) {
     isr_t handler = interrupt_handlers[regs->int_no];
-    
+
     if (handler) {
         handler(regs);
     } else {
@@ -54,6 +54,6 @@ void isr_handler(registers_t *regs) {
         int known = regs->int_no < sizeof(interrupt_string_table) / sizeof(interrupt_string_table[0]);
         printf("INTERRUPTION int_no=%llu err_code=%llu %s\n", (u64)regs->int_no, (u64)regs->err_code,
             known ? interrupt_string_table[regs->int_no] : "");
-        if (regs->int_no == 13) for(;;);
+        // if (regs->int_no == 13) for(;;);
     }
 }
